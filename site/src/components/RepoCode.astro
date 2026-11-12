@@ -10,11 +10,11 @@ interface Props {
   /** Lines to highlight, using the file's line numbers: "64,66-68". */
   highlight?: string;
   lang?: string;
-  /** Exact text the quoted range must contain. Fails the build when the range has drifted. */
+  /** Exact text the quoted range must contain. Requires `matchLine`. */
   match?: string;
   /**
-   * File line number (as shown in the gutter) that must contain `match`. Fails the build on any
-   * shift, with the line where the text is now. Without it, `match` may be anywhere in the range.
+   * File line number (as shown in the gutter) that must contain `match`. Required with `match`.
+   * Fails the build on any shift, with the line where the text is now.
    */
   matchLine?: string | number;
 }

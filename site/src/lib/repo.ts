@@ -97,14 +97,20 @@ export function assertSnippetContains(snippet: RepoSnippet, match: string | unde
  * Throws, and so fails the build, unless file line `matchLine` (inside the range) contains `match`.
  * A range check alone passes while a shifted range still contains the text somewhere; anchoring the
  * match to a line catches any shift, even of one line. The error says where the text actually is.
+ * A quote with `match` must also set `matchLine`; a RepoCode with neither is not checked.
  */
 export function assertMatchLine(
   snippet: RepoSnippet,
   match: string | undefined,
   matchLine: string | number | undefined,
 ): void {
-  if (matchLine === undefined) return;
   const range = `${snippet.file} lines ${snippet.startLine}-${snippet.endLine}`;
+  if (matchLine === undefined) {
+    if (match === undefined) return;
+    const found = snippet.fileLines.flatMap((text, i) => (text.includes(match) ? [i + 1] : []));
+    const hint = found.length ? ` ("${match}" is on line ${found.join(', ')})` : '';
+    throw new Error(`RepoCode ${range}: match="${match}" needs a matchLine${hint}`);
+  }
   if (match === undefined) {
     throw new Error(`RepoCode ${range}: matchLine="${matchLine}" needs a match`);
   }
