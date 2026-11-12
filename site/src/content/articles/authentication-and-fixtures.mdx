@@ -1,0 +1,159 @@
+---
+title: Authentication and fixtures
+description: How the tests start already signed in, how fixtures split work between the core and a client, and what happened when a token's lifetime was cut in half in the middle of a long run.
+date: 2026-11-19
+series: config-driven-framework
+seriesPart: 3
+tags: [playwright, architecture, typescript]
+featured: false
+draft: true
+---
+
+import FlowWalkthrough from '../../components/FlowWalkthrough.astro';
+import RepoCode from '../../components/RepoCode.astro';
+import tokenFlows from '../../data/flows/token-expiry-flows.json';
+import multiAppFlows from '../../data/flows/multi-app-flows.json';
+
+## Login is the first thing to break
+
+In any suite that grows, login is where tests fail for reasons that have nothing to do with the bug they check: a session that expired, a token that changed, a shared account someone else locked. It happened to Pagewright while I was writing this article. CI went red because Toolshop's public demo account was locked, not because of a code change.
+
+This article covers two questions. First, how tests start already signed in, without every test going through the login screen. Second, how fixtures build each test's tools, and where the line between the core and a client runs.
+
+The first part shows the simple version in Pagewright. The second shows what the original framework added once it had three applications and long runs, and what I would do differently today.
+
+## One login per run
+
+In Pagewright, login happens once, at the start of the run, in a separate project called `setup`. The `ui` project depends on it, and every UI test starts from the saved session:
+
+```ts title="playwright.config.ts (abridged)"
+projects: [
+  { name: 'setup', testMatch: 'auth.setup.ts' },
+  {
+    name: 'ui',
+    testMatch: 'ui/**/*.spec.ts',
+    dependencies: ['setup'],
+    use: { storageState: client.auth ? storageStatePath(clientName) : undefined },
+  },
+  { name: 'api', testMatch: 'api/**/*.spec.ts' },
+],
+```
+
+The setup file is generic. It doesn't know how Toolshop logs in; it only asks the client:
+
+1. **No `auth`?** Setup skips itself, and UI tests run without a session.
+2. **There is `auth`:** it calls `auth.login(page, creds)`, with credentials from the environment.
+3. **It waits for the app to agree:** `expect.poll(() => auth.isLoggedIn(page)).toBe(true)`, instead of a fixed wait.
+4. **It saves:** `storageState` writes the cookies and local storage to `.auth/<client>.json`.
+
+The result is one login per run, however many UI tests there are. Toolshop keeps its UI token in local storage under `auth-token`, so saving local storage is what does the work, not the cookies. The "auth" tab of the walkthrough in [the first article](../why-config-driven/) steps through this path.
+
+Two small decisions are worth noticing:
+
+- **The `api` project doesn't depend on setup.** API tests don't wait for a browser to log in, and when the UI is blocked (as bot protection blocks it in CI), they keep running.
+- **A test of the login screen itself can't start signed in.** It asks for an empty context with `test.use({ storageState: { cookies: [], origins: [] } })`.
+
+## AuthStrategy: two methods, and that's all
+
+This interface is everything the core needs from a client in order to log in:
+
+<RepoCode file="core/auth/AuthStrategy.ts" lines="3-6" match="export interface AuthStrategy" matchLine="3" />
+
+It's small on purpose. The core doesn't need to know whether the app logs in with a form, SSO or an API call. It needs a way to log in, and a way to check that it worked.
+
+Toolshop's implementation holds no locators. It builds a `DynamicPage` and uses the login page's config, like any test:
+
+<RepoCode file="clients/toolshop/auth/ToolshopAuth.ts" lines="14-16" match="new DynamicPage(page, this.getClient()" matchLine="14" />
+
+When the login screen changes, you fix its config file, and setup gets the fix along with every other test that uses that page. There's no second copy of the selectors hiding in the login code.
+
+`isLoggedIn` matters more than it looks. Clicking Submit doesn't mean the login worked. Save the session too early and you save a file with no token in it, and then every UI test fails somewhere different, far from the cause. It's the same principle as in [the second article](../dynamicpage-and-actions/): check what the application saved, not what your own action did.
+
+One more detail from the first article: the strategy gets a getter, `new ToolshopAuth(() => client)`, not the client object. That way login always runs with the client it belongs to. Later in this article you'll see why that matters: in the original framework, it wasn't like that.
+
+## Fixtures: two layers, one direction
+
+The core's fixtures build everything a test needs from the client: `client`, `logger`, `sharedData`, `dynamicPage` and `apiClient`. Each fixture declares its dependencies in its signature, and Playwright builds only what the test asked for. An API test that doesn't ask for `dynamicPage` never opens a browser.
+
+The client extends the core's test instead of replacing it. It adds only what's specific to it, like an `api` typed as `ToolshopApiClient`, and it doesn't build even that itself. It takes the `apiClient` the core already built and narrows the type with `instanceof`:
+
+<RepoCode file="clients/toolshop/fixtures.ts" lines="4-11" match="base.extend<{ api: ToolshopApiClient }>" matchLine="4" />
+
+If `CLIENT` points at a different application, the test fails with that message, instead of a silent cast that breaks three steps later.
+
+The direction is the point: the client depends on the core, and the core imports no client code. The one place they meet is `loadClient`.
+
+The rule of thumb I use to decide whether something is a fixture:
+
+| Question | If yes |
+| --- | --- |
+| Does it need to be built and cleaned up around every test? | A test-scoped fixture |
+| Is it expensive and shared by the whole run, like a session? | A setup project and a file, not a fixture |
+| Is it a step in a business scenario? | A helper or the test itself, not a fixture |
+
+The last row matters. A fixture that performs business steps, like creating a user and adding a product to the cart, hides from the reader what the test really does.
+
+## When the token expires in the middle of a run
+
+In Pagewright the answer is simple: nothing handles it. The run is short, and the session saved at the start lasts until the end. That's a decision, not an oversight. Code that handles expiry is code you have to maintain and test, and it has no reason to exist while the problem doesn't.
+
+In the original framework, the problem was real. A full run took more than half an hour, and the customer app's token lasted an hour, so it didn't matter. Then the development team changed the policy and cut the token's lifetime to half an hour.
+
+Tests that ran after minute 30 started failing on authorization errors that had nothing to do with what they checked. The same test passed in one run and failed in the next, depending on its place in the queue. To get past it, we added a refresh mechanism.
+
+Each application had two kinds of credentials: a browser session for UI tests, and a token for API calls, each saved in its own file. They expired in different ways. The token's expiry was written inside it, in the JWT's `exp` claim. The browser session's wasn't anywhere reliable: the only real test was whether the application still accepted it. Refresh happened in three places:
+
+1. **Before use:** decode the JWT and check its `exp`. An expired token was replaced before a request was even sent. That's an optimization, not a guarantee: the server decides, and it can reject a token that still looks valid locally.
+2. **During an API call:** a 401 triggered a token refresh and one retry of the same request. So did a 403, because that API also returned 403 for expired or invalid tokens. That's specific to that API: in most systems a 403 means you're signed in but not allowed, and a new token won't help. Only one retry: if it fails too, the problem isn't an old token. And the retry is safe only because that API checked authentication before it processed the request. I wouldn't assume that for every API, especially for requests that create or change data.
+3. **When opening a browser:** the fixture opened the base URL. If the app redirected to the login screen, the session was no longer accepted: the fixture logged in again and created a fresh context.
+
+Step through the original problem and each of the fixes. There's no code to link here, because it lives in the original framework, so each step only explains what happens:
+
+<FlowWalkthrough data={tokenFlows} />
+
+The idea worked, but a few implementation details were fragile, and I would write them differently today:
+
+- **Identifying the application by name.** When an API call got a 401, the code guessed which application's token to refresh from the API client's name and the URL. That works until someone renames something. In Pagewright each client gets its identity explicitly, through the getter from the previous section.
+- **Classifying errors by their text.** To decide whether an error was a login failure, the code searched the message for words like `unauthorized` or `401`. The HTTP status itself was available, and it's the right source.
+- **Checking files in every spec.** Many test files started with the same `beforeAll` that checked the session files existed, even though an automatic fixture already did exactly that. It's precisely the duplication fixtures exist to prevent.
+
+The lesson I took from this: the refresh itself is easy to write. The hard part is knowing for certain **whose** token it is, and **why** the request failed. If either answer comes from a guess, the refresh fires in the wrong place at the worst possible moment.
+
+In the end, what solved the problem for good wasn't the refresh, it was run time. Once a full run dropped below 20 minutes, it finished before the token expired. How we got there is a story for the fifth article.
+
+One more case that refresh doesn't fix: a locked account. In Pagewright's CI, Toolshop's API returned 423 ("Account locked") after too many failed login attempts. Our suite never sends a wrong password for that account, so the attempts came from someone else using the same public account. A retry would only have extended the lock. The fix is a dedicated CI user, and that's a topic for the next article.
+
+## Three applications signed in within the same test
+
+Pagewright runs one client at a time, chosen by `CLIENT`. In the original framework, that wasn't enough. There were three applications: a customer app, an internal back-office system, and a partner portal. The important scenarios crossed between them: a customer submits a request, a back-office user approves it, and the customer sees the status change. A test like that needs several users signed in at the same time.
+
+The answer was a set of fixtures per application: a signed-in page, a `DynamicPage` on top of it, and an API client with that application's token. A test asks only for what it needs, and its signature tells you which applications it touches. Roughly like this (the page names are illustrative):
+
+```ts
+test('back office approves a customer request', async ({ customerPage, backOfficePage }) => {
+  await customerPage.goto('newRequest');
+  await customerPage.executeSection('form', { amount: '100', submit: true });
+
+  await backOfficePage.goto('pendingRequests');
+  await backOfficePage.executeSection('firstRow', { approve: true });
+
+  await customerPage.goto('requests');
+  await expect(customerPage.getLocator('list', 'firstStatus')).toHaveText('Approved');
+});
+```
+
+<FlowWalkthrough data={multiAppFlows} />
+
+Three decisions shaped it:
+
+1. **Each application in its own browser context.** Not just another tab. A separate context gets its own session file, and the users' cookies don't mix, even when two applications share a domain.
+2. **Each fixture is built only when it's asked for.** A test that touches only the customer app doesn't pay for opening the other two. It's the same laziness as Pagewright's fixtures, times three.
+3. **A test that isn't signed in gets an empty context.** Signup and onboarding tests, which start from a user who doesn't exist yet, were marked that way, and the fixture skipped loading a session.
+
+The cost: three applications times three tools is nine fixtures with fixed names, and a fourth application adds three more. The alternative is a factory like `appPage('backOffice')`, but explicit names in the test signature read better, and TypeScript completes them. With three applications it was worth it. With ten, I would think again.
+
+Pagewright doesn't support this yet, and that's deliberate. A template that starts from a single client should stay simple, and moving to several clients in the same test is a topic for the last article in the series.
+
+## In the next article
+
+**The API layer and test data:** how `BaseApiClient` is built, when to mock and when to hit a real server, and what to do when tests depend on a shared account that someone else can lock.

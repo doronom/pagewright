@@ -50,5 +50,7 @@ export function contrastRatio(foreground: string, background: string): number {
  * carry the articles still being written, so route, link and mobile checks can't silently skip them.
  */
 export function requiredRoutes(testInfo: TestInfo): string[] {
-  return distDir(testInfo) === 'dist-drafts' ? ['articles/dynamicpage-and-actions/'] : [];
+  return distDir(testInfo) === 'dist-drafts'
+    ? ['articles/dynamicpage-and-actions/', 'articles/authentication-and-fixtures/']
+    : [];
 }

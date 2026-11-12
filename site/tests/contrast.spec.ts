@@ -3,7 +3,7 @@ import { contrastRatio, distDir } from './helpers';
 
 // WCAG AA for normal text is 4.5:1. Checks the token values the built CSS actually ships, then the
 // rendered text of every flow walkthrough on the page. Runs in both projects: the production build
-// checks the home page, the drafts build checks series parts 1 and 2, which have the walkthroughs.
+// checks the home page, the drafts build checks series parts 1 to 3, which have the walkthroughs.
 const AA = 4.5;
 const FOREGROUNDS = ['--text', '--text-muted', '--text-faint', '--primary'];
 const BACKGROUNDS = ['--bg', '--surface-lowest', '--surface-low', '--surface'];
@@ -11,7 +11,7 @@ const THEMES = ['dark', 'light'] as const;
 
 function routes(testInfo: TestInfo): string[] {
   return distDir(testInfo) === 'dist-drafts'
-    ? ['articles/why-config-driven/', 'articles/dynamicpage-and-actions/']
+    ? ['articles/why-config-driven/', 'articles/dynamicpage-and-actions/', 'articles/authentication-and-fixtures/']
     : [''];
 }
 

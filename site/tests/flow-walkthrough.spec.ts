@@ -204,3 +204,81 @@ test.describe('two flow walkthroughs on one page', () => {
     await expect(before.getByTestId('flow-step').nth(0)).toBeVisible();
   });
 });
+
+// Series part 3 has two walkthroughs: token expiry (4 tabs) and two applications in one test (1 tab).
+// Two of the token tabs end in a failure, the other three tabs end in success.
+test.describe('series part 3 walkthroughs', () => {
+  const PART_3 = 'articles/authentication-and-fixtures/';
+  const TABS = [
+    { walkthrough: 'token-expiry-flows', tab: 'problem', steps: 6, node: 'server', status: 'failure' },
+    { walkthrough: 'token-expiry-flows', tab: 'api', steps: 7, node: 'server', status: 'success' },
+    { walkthrough: 'token-expiry-flows', tab: 'api-fails', steps: 5, node: 'server', status: 'failure' },
+    { walkthrough: 'token-expiry-flows', tab: 'browser', steps: 8, node: 'test', status: 'success' },
+    { walkthrough: 'multi-app-flows', tab: 'approval', steps: 9, node: 'cust', status: 'success' },
+  ] as const;
+
+  function walkthrough(page: Page, id: string) {
+    return page.locator(`[data-test="flow-walkthrough"][data-test-id="${id}"]`);
+  }
+
+  test('both walkthroughs enhance', async ({ page }) => {
+    await page.goto(PART_3);
+    await expect(page.getByTestId('flow-walkthrough')).toHaveCount(2);
+    for (const id of ['token-expiry-flows', 'multi-app-flows']) {
+      const root = walkthrough(page, id);
+      await expect(root.getByTestId('flow-controls').first()).toBeVisible();
+      await expect(root.getByTestId('flow-step').first()).toBeVisible();
+      await expect(root.getByTestId('flow-step').nth(1)).toBeHidden();
+    }
+    await expect(walkthrough(page, 'token-expiry-flows').getByTestId('flow-tab')).toHaveText([
+      'The problem',
+      'API call with refresh',
+      "Refresh doesn't help",
+      'Browser session',
+    ]);
+  });
+
+  for (const { walkthrough: id, tab, steps, node, status } of TABS) {
+    test(`"${tab}" reaches its last step, which shows ${status}`, async ({ page }) => {
+      await page.goto(PART_3);
+      const root = walkthrough(page, id);
+      const tabButton = root.locator(`[data-test="flow-tab"][data-flow-tab="${tab}"]`);
+      if (await tabButton.count()) await tabButton.click();
+      const panel = root.locator(`[data-test="flow-panel"][data-flow-panel="${tab}"]`);
+      await expect(panel).toBeVisible();
+      await expect(panel.getByTestId('flow-step')).toHaveCount(steps);
+
+      await panel.getByTestId('flow-step-dot').last().click();
+      const last = panel.getByTestId('flow-step').last();
+      await expect(last).toBeVisible();
+      await expect(last).toHaveAttribute('data-status', status);
+      await expect(panel.locator(`[data-test="flow-node"][data-node="${node}"]`)).toHaveClass(
+        new RegExp(`\\bis-${status}\\b`),
+      );
+      await expect(panel.getByTestId('flow-next')).toBeDisabled();
+    });
+  }
+
+  test.describe('at 360px', () => {
+    test.use({ viewport: { width: 360, height: 780 } });
+
+    test('nothing overflows on any tab', async ({ page }) => {
+      await page.goto(PART_3);
+      const overflows = () =>
+        page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
+      expect(await overflows()).toBe(false);
+      for (const { walkthrough: id, tab } of TABS) {
+        const root = walkthrough(page, id);
+        const tabButton = root.locator(`[data-test="flow-tab"][data-flow-tab="${tab}"]`);
+        if (await tabButton.count()) await tabButton.click();
+        const panel = root.locator(`[data-test="flow-panel"][data-flow-panel="${tab}"]`);
+        await panel.getByTestId('flow-step-dot').last().click();
+        await expect(panel.getByTestId('flow-step').last()).toBeVisible();
+        expect(await overflows(), `${id}/${tab} makes the page scroll sideways`).toBe(false);
+        // Each panel fits its own width; only the diagram may scroll inside its scroller.
+        const panelOverflow = await panel.evaluate((el) => el.scrollWidth - el.clientWidth);
+        expect(panelOverflow, `${id}/${tab} panel overflows by ${panelOverflow}px`).toBeLessThanOrEqual(0);
+      }
+    });
+  });
+});

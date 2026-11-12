@@ -1,0 +1,142 @@
+{
+  "id": "multi-app-flows",
+  "title": "Two applications in one test",
+  "intro": "The approval test above, as the fixtures see it. Press Play, or step through manually (arrow keys work too).",
+  "flows": [
+    {
+      "id": "approval",
+      "label": "Approval test",
+      "summary": "Two signed-in users, each in its own browser context.",
+      "height": 360,
+      "nodes": [
+        {
+          "id": "test",
+          "label": "approval test",
+          "sub": "asks for two fixtures",
+          "x": 260,
+          "y": 40
+        },
+        {
+          "id": "cust",
+          "label": "customerPage",
+          "sub": "customer app",
+          "x": 90,
+          "y": 120
+        },
+        {
+          "id": "partner",
+          "label": "partnerPage",
+          "sub": "not requested",
+          "x": 260,
+          "y": 120
+        },
+        {
+          "id": "bo",
+          "label": "backOfficePage",
+          "sub": "back office",
+          "x": 430,
+          "y": 120
+        },
+        {
+          "id": "cfile",
+          "label": "customer session",
+          "sub": "own file",
+          "x": 90,
+          "y": 200
+        },
+        {
+          "id": "bofile",
+          "label": "back-office session",
+          "sub": "own file",
+          "x": 430,
+          "y": 200
+        },
+        {
+          "id": "app",
+          "label": "the system",
+          "sub": "shared backend",
+          "x": 260,
+          "y": 280
+        }
+      ],
+      "edges": [
+        [
+          "test",
+          "cust"
+        ],
+        [
+          "test",
+          "partner"
+        ],
+        [
+          "test",
+          "bo"
+        ],
+        [
+          "cust",
+          "cfile"
+        ],
+        [
+          "bo",
+          "bofile"
+        ],
+        [
+          "cust",
+          "app"
+        ],
+        [
+          "bo",
+          "app"
+        ]
+      ],
+      "steps": [
+        {
+          "node": "test",
+          "title": "The signature lists the applications",
+          "text": "The test asks for customerPage and backOfficePage. Reading the signature tells you which applications the test touches."
+        },
+        {
+          "node": "cust",
+          "title": "The customer fixture is built",
+          "text": "Its own browser context, with a DynamicPage on top that uses the customer app's page configs."
+        },
+        {
+          "node": "cfile",
+          "title": "Loaded from the customer session",
+          "text": "The context starts from the customer's saved session, so the test begins signed in."
+        },
+        {
+          "node": "bo",
+          "title": "The back-office fixture is built",
+          "text": "A separate browser context, not another tab in the customer's context."
+        },
+        {
+          "node": "bofile",
+          "title": "Loaded from its own session",
+          "text": "Each context has its own cookies, so the two users don't mix, even when both applications share a domain."
+        },
+        {
+          "node": "partner",
+          "title": "The partner fixture is never built",
+          "text": "The test didn't ask for it, so no browser context is opened for it. Fixtures are lazy."
+        },
+        {
+          "node": "app",
+          "title": "The customer submits a request",
+          "text": "customerPage fills the form. The request reaches the shared backend."
+        },
+        {
+          "node": "bo",
+          "title": "The back office approves it",
+          "text": "backOfficePage opens the pending requests and approves the first one, as a different signed-in user."
+        },
+        {
+          "node": "cust",
+          "title": "The customer sees the result",
+          "text": "Back in the customer's context, the status reads Approved. One test, two users, no logging out in between.",
+          "status": "success"
+        }
+      ]
+    }
+  ]
+}

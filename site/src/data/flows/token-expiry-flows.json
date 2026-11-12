@@ -1,0 +1,472 @@
+{
+  "id": "token-expiry-flows",
+  "title": "A token that expires mid-run, step by step",
+  "intro": "The original framework, without code: each step explains what happens. Press Play, or step through manually (arrow keys work too).",
+  "flows": [
+    {
+      "id": "problem",
+      "label": "The problem",
+      "summary": "The token's lifetime is cut to 30 minutes, and the run is longer than that.",
+      "height": 280,
+      "nodes": [
+        {
+          "id": "setup",
+          "label": "auth setup",
+          "sub": "logs in once",
+          "x": 90,
+          "y": 40
+        },
+        {
+          "id": "token",
+          "label": "saved token",
+          "sub": "valid 30 minutes",
+          "x": 260,
+          "y": 40
+        },
+        {
+          "id": "early",
+          "label": "test at minute 10",
+          "sub": "early in the queue",
+          "x": 90,
+          "y": 120
+        },
+        {
+          "id": "clock",
+          "label": "minute 30",
+          "sub": "the token expires",
+          "x": 260,
+          "y": 120
+        },
+        {
+          "id": "late",
+          "label": "test at minute 35",
+          "sub": "late in the queue",
+          "x": 430,
+          "y": 120
+        },
+        {
+          "id": "server",
+          "label": "API",
+          "sub": "checks the token",
+          "x": 260,
+          "y": 200
+        }
+      ],
+      "edges": [
+        [
+          "setup",
+          "token"
+        ],
+        [
+          "token",
+          "early"
+        ],
+        [
+          "token",
+          "clock"
+        ],
+        [
+          "clock",
+          "late"
+        ],
+        [
+          "early",
+          "server"
+        ],
+        [
+          "late",
+          "server"
+        ]
+      ],
+      "steps": [
+        {
+          "node": "setup",
+          "title": "Login happens once",
+          "text": "Before the tests start, each application logs in once, and its token is saved for the whole run. The run takes more than 30 minutes."
+        },
+        {
+          "node": "token",
+          "title": "The policy changes",
+          "text": "The development team cuts the token's lifetime from an hour to 30 minutes. Nothing in the test code changes, so nothing in the suite knows about it."
+        },
+        {
+          "node": "early",
+          "title": "Early tests pass",
+          "text": "A test that runs in the first 30 minutes sends a valid token. It passes, as it always did.",
+          "status": "success"
+        },
+        {
+          "node": "clock",
+          "title": "Minute 30",
+          "text": "The saved token expires. The run keeps going, and nothing refreshes it."
+        },
+        {
+          "node": "late",
+          "title": "A later test sends the same token",
+          "text": "A test that runs after minute 30 uses the same saved token. It has nothing to do with authentication; it checks something else."
+        },
+        {
+          "node": "server",
+          "title": "It fails on authorization",
+          "text": "The API answers 401. The test fails on an error unrelated to what it checks, and which tests fail depends only on their place in the queue.",
+          "status": "failure"
+        }
+      ]
+    },
+    {
+      "id": "api",
+      "label": "API call with refresh",
+      "summary": "A 401 triggers one refresh and one retry of the same request.",
+      "height": 200,
+      "nodes": [
+        {
+          "id": "test",
+          "label": "test",
+          "sub": "calls an endpoint",
+          "x": 90,
+          "y": 40
+        },
+        {
+          "id": "client",
+          "label": "API client",
+          "sub": "adds the token",
+          "x": 260,
+          "y": 40
+        },
+        {
+          "id": "server",
+          "label": "API",
+          "sub": "checks the token",
+          "x": 430,
+          "y": 40
+        },
+        {
+          "id": "store",
+          "label": "token file",
+          "sub": "shared by the run",
+          "x": 90,
+          "y": 120
+        },
+        {
+          "id": "refresh",
+          "label": "refresh",
+          "sub": "logs in again",
+          "x": 260,
+          "y": 120
+        },
+        {
+          "id": "retry",
+          "label": "retry",
+          "sub": "same request, once",
+          "x": 430,
+          "y": 120
+        }
+      ],
+      "edges": [
+        [
+          "test",
+          "client"
+        ],
+        [
+          "client",
+          "server"
+        ],
+        [
+          "client",
+          "refresh"
+        ],
+        [
+          "refresh",
+          "store"
+        ],
+        [
+          "refresh",
+          "retry"
+        ],
+        [
+          "retry",
+          "server"
+        ]
+      ],
+      "steps": [
+        {
+          "node": "test",
+          "title": "The test calls an endpoint",
+          "text": "Nothing in the test is about tokens. It calls the API client like any other test."
+        },
+        {
+          "node": "client",
+          "title": "The client sends the saved token",
+          "text": "Before sending, the client decodes the JWT and checks its exp. This token looks valid, so the request goes out."
+        },
+        {
+          "node": "server",
+          "title": "The server rejects it",
+          "text": "The API answers 401: the token is no longer accepted, whatever its exp said."
+        },
+        {
+          "node": "refresh",
+          "title": "The client logs in again",
+          "text": "The 401 triggers a refresh: a new login for this application's user, and a new token."
+        },
+        {
+          "node": "store",
+          "title": "The new token is saved",
+          "text": "The new token replaces the old one, so the next requests start with it and don't pay for another refresh."
+        },
+        {
+          "node": "retry",
+          "title": "The same request, once more",
+          "text": "The original request is sent again with the new token. Only once."
+        },
+        {
+          "node": "server",
+          "title": "This time it passes",
+          "text": "The API accepts the new token, and the test continues as if nothing happened.",
+          "status": "success"
+        }
+      ]
+    },
+    {
+      "id": "api-fails",
+      "label": "Refresh doesn't help",
+      "summary": "Why the retry happens only once.",
+      "height": 200,
+      "nodes": [
+        {
+          "id": "test",
+          "label": "test",
+          "sub": "calls an endpoint",
+          "x": 90,
+          "y": 40
+        },
+        {
+          "id": "client",
+          "label": "API client",
+          "sub": "adds the token",
+          "x": 260,
+          "y": 40
+        },
+        {
+          "id": "server",
+          "label": "API",
+          "sub": "checks the token",
+          "x": 430,
+          "y": 40
+        },
+        {
+          "id": "store",
+          "label": "token file",
+          "sub": "shared by the run",
+          "x": 90,
+          "y": 120
+        },
+        {
+          "id": "refresh",
+          "label": "refresh",
+          "sub": "logs in again",
+          "x": 260,
+          "y": 120
+        },
+        {
+          "id": "retry",
+          "label": "retry",
+          "sub": "same request, once",
+          "x": 430,
+          "y": 120
+        }
+      ],
+      "edges": [
+        [
+          "test",
+          "client"
+        ],
+        [
+          "client",
+          "server"
+        ],
+        [
+          "client",
+          "refresh"
+        ],
+        [
+          "refresh",
+          "store"
+        ],
+        [
+          "refresh",
+          "retry"
+        ],
+        [
+          "retry",
+          "server"
+        ]
+      ],
+      "steps": [
+        {
+          "node": "client",
+          "title": "The client sends the saved token",
+          "text": "Same start as the previous tab: a request with the token saved for the run."
+        },
+        {
+          "node": "server",
+          "title": "The server rejects it",
+          "text": "The API answers 403."
+        },
+        {
+          "node": "refresh",
+          "title": "The client logs in again",
+          "text": "A 403 also triggers one refresh, and the client gets a new token."
+        },
+        {
+          "node": "retry",
+          "title": "The same request, once more",
+          "text": "The request goes out again, with the new token."
+        },
+        {
+          "node": "server",
+          "title": "Rejected again",
+          "text": "The fresh token is rejected too, so refreshing didn't solve the problem. The user may lack a permission, or the account may be locked. The client stops and the test fails with the server's error. Retrying more would only hide the real cause.",
+          "status": "failure"
+        }
+      ]
+    },
+    {
+      "id": "browser",
+      "label": "Browser session",
+      "summary": "The fixture notices an expired session before the test starts.",
+      "height": 280,
+      "nodes": [
+        {
+          "id": "fixture",
+          "label": "page fixture",
+          "sub": "one per application",
+          "x": 90,
+          "y": 40
+        },
+        {
+          "id": "file",
+          "label": "session file",
+          "sub": "saved cookies and storage",
+          "x": 260,
+          "y": 40
+        },
+        {
+          "id": "context",
+          "label": "browser context",
+          "sub": "loaded from the file",
+          "x": 430,
+          "y": 40
+        },
+        {
+          "id": "login",
+          "label": "login page",
+          "sub": "the app redirected",
+          "x": 260,
+          "y": 120
+        },
+        {
+          "id": "base",
+          "label": "base URL",
+          "sub": "first page opened",
+          "x": 430,
+          "y": 120
+        },
+        {
+          "id": "auth",
+          "label": "auth service",
+          "sub": "logs in again",
+          "x": 90,
+          "y": 120
+        },
+        {
+          "id": "fresh",
+          "label": "fresh context",
+          "sub": "new session file",
+          "x": 260,
+          "y": 200
+        },
+        {
+          "id": "test",
+          "label": "the test",
+          "sub": "starts signed in",
+          "x": 90,
+          "y": 200
+        }
+      ],
+      "edges": [
+        [
+          "fixture",
+          "file"
+        ],
+        [
+          "file",
+          "context"
+        ],
+        [
+          "context",
+          "base"
+        ],
+        [
+          "base",
+          "login"
+        ],
+        [
+          "login",
+          "auth"
+        ],
+        [
+          "auth",
+          "fresh"
+        ],
+        [
+          "fresh",
+          "test"
+        ]
+      ],
+      "steps": [
+        {
+          "node": "fixture",
+          "title": "A test asks for a signed-in page",
+          "text": "The fixture for that application builds the page before the test starts."
+        },
+        {
+          "node": "file",
+          "title": "It reads the saved session",
+          "text": "The session file holds the cookies and local storage from the last login."
+        },
+        {
+          "node": "context",
+          "title": "A new context from the file",
+          "text": "A new browser context is created with that session loaded."
+        },
+        {
+          "node": "base",
+          "title": "The fixture opens the base URL",
+          "text": "Before handing the page to the test, the fixture opens the application's first page."
+        },
+        {
+          "node": "login",
+          "title": "The app redirects to login",
+          "text": "The application doesn't accept the session and redirects to the login screen. That's how the fixture knows the session is no longer accepted, whether it expired or was invalidated."
+        },
+        {
+          "node": "auth",
+          "title": "It logs in again",
+          "text": "The auth service for that application logs in again and saves a new session file."
+        },
+        {
+          "node": "fresh",
+          "title": "A fresh context",
+          "text": "The fixture creates a new context from the new file."
+        },
+        {
+          "node": "test",
+          "title": "The test starts signed in",
+          "text": "The test gets a page that's really signed in, and never learns that the session was replaced.",
+          "status": "success"
+        }
+      ]
+    }
+  ]
+}
