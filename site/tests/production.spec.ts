@@ -6,6 +6,7 @@ test('production build contains no draft pages', async ({ request }) => {
   const articleRoutes = sitemapPaths('dist').filter((r) => r.startsWith('articles/'));
   expect(articleRoutes.filter((r) => !r.startsWith('articles/page/'))).toEqual([
     'articles/',
+    'articles/authentication-and-fixtures/',
     'articles/dynamicpage-and-actions/',
     'articles/why-config-driven/',
   ]);
@@ -38,4 +39,24 @@ test('series parts 1 and 2 are published and linked in order', async ({ page }) 
   await expect(page).toHaveURL(/\/articles\/dynamicpage-and-actions\/$/);
   await expect(page.getByTestId('page-title')).toHaveText('DynamicPage and the actions layer');
   await expect(page.getByTestId('series-nav-prev')).toHaveAttribute('href', /\/articles\/why-config-driven\/$/);
+});
+
+test('series part 3 is published, in the feed, and follows part 2', async ({ page, request }) => {
+  const PART_3 = 'articles/authentication-and-fixtures/';
+  expect((await request.get(PART_3)).status()).toBe(200);
+  expect(sitemapPaths('dist')).toContain(PART_3);
+  const rss = await (await request.get('rss.xml')).text();
+  expect(rss).toContain(PART_3);
+
+  await page.goto('series/config-driven-framework/');
+  await expect(page.locator('[data-test="series-part-row"][data-test-part="3"]')).toHaveAttribute(
+    'data-test-status',
+    'published',
+  );
+
+  await page.goto('articles/dynamicpage-and-actions/');
+  await page.getByTestId('series-nav-next').click();
+  await expect(page).toHaveURL(/\/articles\/authentication-and-fixtures\/$/);
+  await expect(page.getByTestId('page-title')).toHaveText('Authentication and fixtures');
+  await expect(page.getByTestId('series-nav-prev')).toHaveAttribute('href', /\/articles\/dynamicpage-and-actions\/$/);
 });
