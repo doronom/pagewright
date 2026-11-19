@@ -170,8 +170,9 @@ Extend `BaseApiClient` and pass the client definition; base URL and default head
 `post`, `put`, `patch` and `delete` returns the response body, or `{ data, status }` with `{ withStatus: true }`.
 For negative tests pass `{ expectError: true }`: any status resolves (no throw) and the call returns
 `{ data, status }`, so a spec can assert `expect(status).toBe(404)` directly.
-Requests retry on 5xx, `ECONNRESET` and `ECONNABORTED` with exponential backoff. Non-2xx responses throw an axios
-error after a structured error log. Set `LOG_LEVEL=debug` to log every request as a masked curl command.
+GET, HEAD, OPTIONS, PUT and DELETE retry on 5xx, `ECONNRESET` and `ECONNABORTED` with exponential backoff, up to
+three times. POST and PATCH retry only with `{ retry: true }`: if the server processed the request and the response
+was lost, sending it again would run it twice. Non-2xx responses throw an axios error after a structured error log. Set `LOG_LEVEL=debug` to log every request as a masked curl command.
 
 ## Environment variables
 

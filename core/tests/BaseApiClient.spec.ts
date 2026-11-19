@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { AxiosAdapter } from 'axios';
+import { AxiosAdapter, AxiosError, AxiosResponse } from 'axios';
 import { BaseApiClient } from '../api/BaseApiClient';
 import { ClientDefinition } from '../client/ClientDefinition';
 import { Logger } from '../Logger';
@@ -11,11 +11,18 @@ class CapturingLogger extends Logger {
     this.debugLines.push(message);
   }
   override info(): void {}
+  override warn(): void {}
+  override error(): void {}
 }
 
-/** Answers every request locally with 200, so nothing leaves the machine. */
+/**
+ * Answers every request locally, so nothing leaves the machine: with the given statuses in order, then 200.
+ * `calls` counts how many requests reached the "server", retries included.
+ */
 class OfflineApiClient extends BaseApiClient {
-  constructor(logger: Logger) {
+  calls = 0;
+
+  constructor(logger: Logger, statuses: number[] = []) {
     const client: ClientDefinition = {
       name: 'unit',
       baseUrl: () => 'https://example.test',
@@ -23,13 +30,21 @@ class OfflineApiClient extends BaseApiClient {
       pages: {},
     };
     super(client, logger);
-    const adapter: AxiosAdapter = async (config) => ({
-      data: {},
-      status: 200,
-      statusText: 'OK',
-      headers: {},
-      config,
-    });
+    const adapter: AxiosAdapter = async (config) => {
+      this.calls++;
+      const status = statuses.shift() ?? 200;
+      const response: AxiosResponse = { data: {}, status, statusText: String(status), headers: {}, config };
+      if (config.validateStatus && !config.validateStatus(status)) {
+        throw new AxiosError(
+          `Request failed with status code ${status}`,
+          'ERR_BAD_RESPONSE',
+          config,
+          null,
+          response,
+        );
+      }
+      return response;
+    };
     this.http.defaults.adapter = adapter;
   }
 }
@@ -95,5 +110,40 @@ test.describe('request logging', () => {
     expect(line).toContain('"keys":[{"api_token":"tok_****cdef"}]');
     expect(line).toContain('"client_secret":"abcd****mnop"');
     expect(line).toContain('"short_token":"****"');
+  });
+});
+
+// A retry waits 2 seconds before the second attempt, so each retried call here takes about that long.
+test.describe('retries', () => {
+  test('a POST that gets 503 is not retried', async () => {
+    const api = new OfflineApiClient(new CapturingLogger(), [503]);
+    await expect(api.post('/orders', { item: 1 })).rejects.toThrow('status code 503');
+    expect(api.calls).toBe(1);
+  });
+
+  test('a PATCH that gets 503 is not retried', async () => {
+    const api = new OfflineApiClient(new CapturingLogger(), [503]);
+    await expect(api.patch('/orders/1', { item: 2 })).rejects.toThrow('status code 503');
+    expect(api.calls).toBe(1);
+  });
+
+  test('a GET that gets 503 is retried and succeeds', async () => {
+    const api = new OfflineApiClient(new CapturingLogger(), [503]);
+    const { status } = await api.get('/products', { withStatus: true });
+    expect(status).toBe(200);
+    expect(api.calls).toBe(2);
+  });
+
+  test('a POST with retry: true is retried and succeeds', async () => {
+    const api = new OfflineApiClient(new CapturingLogger(), [503]);
+    const { status } = await api.post('/search', { q: 'hammer' }, { withStatus: true, retry: true });
+    expect(status).toBe(200);
+    expect(api.calls).toBe(2);
+  });
+
+  test('a 4xx is not retried, even for a GET', async () => {
+    const api = new OfflineApiClient(new CapturingLogger(), [404]);
+    await expect(api.get('/products/missing')).rejects.toThrow('status code 404');
+    expect(api.calls).toBe(1);
   });
 });

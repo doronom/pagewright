@@ -14,13 +14,21 @@ export interface RequestOptions {
   headers?: Record<string, string>;
   withStatus?: boolean;
   expectError?: boolean;
+  /**
+   * Retry a POST or PATCH on a 5xx, a dropped connection or a timeout, like the other methods. Off by default: if the
+   * server processed the request and only the response was lost, sending it again would run it twice. Set it only
+   * for an endpoint where repeating is known to be harmless.
+   */
+  retry?: boolean;
 }
 
 type WithStatus = RequestOptions & ({ withStatus: true } | { expectError: true });
-type RetryableConfig = InternalAxiosRequestConfig & { retryCount?: number };
+type RetryableConfig = InternalAxiosRequestConfig & { retryCount?: number; retry?: boolean };
 
 const MAX_RETRIES = 3;
 const RETRYABLE_CODES = ['ECONNRESET', 'ECONNABORTED'];
+/** Methods that are safe to send twice, so they are retried without asking. */
+const SAFE_TO_REPEAT = ['GET', 'HEAD', 'OPTIONS', 'PUT', 'DELETE'];
 const SENSITIVE_HEADER = /authorization|token|secret|api-key|cookie/i;
 const PASSWORD = /password/i;
 
@@ -90,6 +98,7 @@ export class BaseApiClient {
         params: options.params,
         headers: options.headers,
         ...(options.expectError && { validateStatus: () => true }),
+        ...(options.retry && { retry: true }),
       });
       this.logger.info(`${config.method} ${config.url} -> ${response.status}`);
       return options.withStatus || options.expectError
@@ -104,8 +113,10 @@ export class BaseApiClient {
   private async retryRequest(error: AxiosError): Promise<unknown> {
     const config = error.config as RetryableConfig | undefined;
     const status = error.response?.status ?? 0;
-    const retryable = status >= 500 || RETRYABLE_CODES.includes(error.code ?? '');
-    if (!config || !retryable || (config.retryCount ?? 0) >= MAX_RETRIES) {
+    const temporary = status >= 500 || RETRYABLE_CODES.includes(error.code ?? '');
+    const safeToRepeat =
+      SAFE_TO_REPEAT.includes(config?.method?.toUpperCase() ?? '') || config?.retry === true;
+    if (!config || !temporary || !safeToRepeat || (config.retryCount ?? 0) >= MAX_RETRIES) {
       throw error;
     }
     config.retryCount = (config.retryCount ?? 0) + 1;
