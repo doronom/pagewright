@@ -6,7 +6,7 @@
     {
       "id": "retry",
       "label": "5xx: retried",
-      "summary": "A server error is retried with a growing wait, and the test never sees it.",
+      "summary": "A temporary server error is retried with a growing wait. If a later attempt succeeds, the test never sees the failure.",
       "height": 280,
       "nodes": [
         {
@@ -101,7 +101,7 @@
         {
           "node": "test",
           "title": "The test makes a call",
-          "text": "Any call: a GET for products, a POST to the cart. Nothing in the test is about retries."
+          "text": "A GET for products. Nothing in the test is about retries."
         },
         {
           "node": "send",
@@ -126,8 +126,8 @@
           "node": "retry",
           "title": "5xx is retryable",
           "where": "core/api/BaseApiClient.ts",
-          "text": "The response interceptor checks the status and the error code. A 5xx, a dropped connection or a timeout can be retried.",
-          "code": "const retryable = status >= 500 || RETRYABLE_CODES.includes(error.code ?? '');"
+          "text": "A 5xx, a dropped connection or a timeout can be retried, and a GET is safe to repeat.",
+          "code": "const temporary = status >= 500 || RETRYABLE_CODES.includes(error.code ?? '');\nconst safeToRepeat =\n  SAFE_TO_REPEAT.includes(config?.method?.toUpperCase() ?? '') || config?.retry === true;"
         },
         {
           "node": "retry",
@@ -266,7 +266,7 @@
           "title": "4xx is not retryable",
           "where": "core/api/BaseApiClient.ts",
           "text": "The status is below 500 and it's not a network error, so the interceptor passes the error on without waiting.",
-          "code": "const retryable = status >= 500 || RETRYABLE_CODES.includes(error.code ?? '');"
+          "code": "const temporary = status >= 500 || RETRYABLE_CODES.includes(error.code ?? '');"
         },
         {
           "node": "error",

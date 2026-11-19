@@ -308,7 +308,7 @@
           "title": "Only server errors are retried",
           "where": "core/api/BaseApiClient.ts",
           "text": "5xx responses and connection resets are retried up to 3 times, waiting 2, 4 and 8 seconds. A 4xx is never retried: it is an answer, not an outage. With expectError, no status counts as an error, so nothing reaches the retry interceptor.",
-          "code": "const retryable = status >= 500 || RETRYABLE_CODES.includes(error.code ?? '');"
+          "code": "const temporary = status >= 500 || RETRYABLE_CODES.includes(error.code ?? '');"
         },
         {
           "node": "server",

@@ -15,7 +15,7 @@ import apiFlows from '../../data/flows/api-client-flows.json';
 
 ## A test is only as good as its data
 
-In the previous article I told how Pagewright's CI went red because Toolshop's public demo account was locked. The code hadn't changed, the application hadn't changed, and still the test failed, because it depended on data someone else controlled.
+In the previous article I explained how Pagewright's CI went red because Toolshop's public demo account was locked. The code hadn't changed, the application hadn't changed, and still the test failed, because it depended on data someone else controlled.
 
 That's the topic of this article: the API layer, and the data tests work with. The two are connected: in many tests, the API isn't what's being tested. It's how you set up the state before the real test starts.
 
@@ -25,31 +25,35 @@ We'll start with Pagewright's `BaseApiClient`: what it does, what it retries, an
 
 `BaseApiClient` wraps axios, and it's built from the `ClientDefinition`. The base URL for each environment and the fixed headers come from the client, and the core adds what every call needs:
 
-<RepoCode file="core/api/BaseApiClient.ts" lines="37-41" match="timeout: process.env.CI ? 90000 : 30000" matchLine="39" />
+<RepoCode file="core/api/BaseApiClient.ts" lines="45-49" match="timeout: process.env.CI ? 90000 : 30000" matchLine="47" />
 
 Three things happen on every call, without the test asking for them:
 
 1. **Every request is logged as a curl command.** When a test fails, you can copy the line from the log and run it in a terminal, without rebuilding the request from the code.
 2. **Sensitive values are masked, in headers and in the body.** A password is hidden completely. A token, or any other header or body field whose name contains authorization, token, secret, api-key or cookie, keeps only its first four and last four characters (a value of eight characters or fewer is hidden completely). CI logs are kept and shared, and a full token has no business being there. Bodies weren't always masked: while writing this article I found that a login request at debug level logged its password in full, and fixed it.
-3. **An error is logged in full:** method, URL, status, error code and response body, on one line of JSON.
+3. **An error is logged in full, with the same masking:** method, URL, status, error code and response body, on one line of JSON.
 
-One implementation detail is worth pointing out: the curl line is printed in the request interceptor. By then axios has merged the headers, including the `Authorization` header that `setAuthToken` set, and the URL is built with `axios.getUri`, which joins the base URL and the parameters the same way axios does. Apart from the masked values, what appears in the log is what was sent, not what the code thought it was sending.
+One implementation detail is worth pointing out: the curl line is printed in the request interceptor. By then axios has merged the headers, including the `Authorization` header that `setAuthToken` set, and the URL is built with `axios.getUri`, which joins the base URL and the parameters the same way axios does. Apart from the masked values, the log shows the request as axios prepared it, with the final URL and headers.
 
 What's left for the client is just the endpoints. `ToolshopApiClient` extends `BaseApiClient` and adds short, typed methods, and that's all. It has no logging or retry logic, so every new client gets the same behavior without writing it again.
 
 ## What gets retried, and what doesn't
 
-The client retries only when the problem is on the server's side or in the network: a 5xx response, a dropped connection (`ECONNRESET`), or a request that timed out or was aborted (`ECONNABORTED`, which is the code axios gives a timeout). Up to three retries, waiting 2, 4 and 8 seconds:
+The client retries only when the problem may be temporary and sits on the server's side or in the network: a 5xx response, a dropped connection (`ECONNRESET`) or a timeout (`ECONNABORTED`). Up to three retries, with exponential backoff: 2, 4 and 8 seconds. Not every 5xx is temporary, but for a suite that runs against a demo site, treating them alike is a reasonable default.
 
-<RepoCode file="core/api/BaseApiClient.ts" lines="107" match="const retryable = status >= 500" matchLine="107" />
+And it retries only requests that are safe to repeat. If the server processed a POST and the response was lost on the way back, sending it again would run it twice: a second order, a second item in the cart. So GET, PUT and DELETE are retried automatically, and POST and PATCH only when a test asks for it with `{ retry: true }`, for an endpoint where repeating is known to be harmless. Idempotent doesn't mean the same answer: if the response to a DELETE was lost, the retry may get a 404. The operation doesn't run twice, but the test fails with a misleading cause, so a failure right after a retry is worth reading carefully. While preparing this article I found that the client retried every method, and changed it.
 
-A 4xx is never retried. A 400 or a 404 is an answer, not an outage: the same request will get the same answer the third time too, and retrying only delays the failure by 14 seconds. The lockout from the previous article is a good example: retrying a 423 would only have extended the lock.
+<RepoCode file="core/api/BaseApiClient.ts" lines="116-119" match="const safeToRepeat" matchLine="117" />
+
+Pagewright doesn't retry 4xx responses. Most of them describe a problem with the request or the application's state, not a temporary outage: the same request will get the same answer the third time too, and retrying only delays the failure by 14 seconds. Some APIs answer 429 with a `Retry-After` header for rate limits; a client for such an API would handle that status separately. The lockout from the previous article is a good example: retrying a 423 would only have extended the lock.
 
 And there's a case where the 4xx is exactly what the test wants to see: a negative test. By default, axios throws on any status that isn't 2xx, and then the test has to wrap the call in try/catch and dig the status out of the error object. Instead, the test declares up front that it expects an error:
 
 <RepoCode file="clients/toolshop/tests/api/auth.spec.ts" lines="9-10" match="{ expectError: true }" matchLine="9" />
 
 With `expectError`, the client returns the status and the body instead of throwing. The method overloads take care of the type: with this option the call returns `{ data, status }`, and without it only the data. TypeScript won't let you read `status` from a regular call.
+
+`expectError` accepts every status, 5xx included, and skips the retry. It's meant for a test that checks an expected error, not as a general way to handle failures.
 
 The email in this test belongs to a user who doesn't exist, on purpose. A negative test that sends a wrong password for a real account would contribute exactly the kind of lockout that hit us.
 
@@ -74,7 +78,7 @@ The last row was a common use of `page.route` in the original framework, and it 
 
 The original framework had one test that used a mock, and it shows the second row of the table. It was a long API scenario: a business is created, goes through verification, sends a payment request, and waits for it to complete. In the real system, some of those steps depend on third parties and take time. The API also offered a separate mock address, where the same scenario completes on its own.
 
-So the same scenario had two tests: one against the mock, and one against the real system, which ran in its own job, sequentially. The first checks that the sequence of calls works, and the second checks that the system really pays. When only the second one fails, the problem is in the system or a third party, not in the test code.
+So the same scenario had two tests: one against the mock, and one against the real system, which ran in its own job, sequentially. The first checks that the sequence of calls works, and the second checks that the system really pays. If the mock test passes and the real one fails, the problem is most likely in the integration, the environment or a third party, rather than in the sequence of calls.
 
 The cost of a mock is that it goes stale quietly. The server renames a field, the mock keeps returning the old one, and the test keeps passing. So I fake only the response I can't get any other way, not the whole server.
 
@@ -94,13 +98,15 @@ export abstract class BaseFactory<T> {
 }
 ```
 
-Every `build()` calls `defaults()` again, so a factory that generates its values gives fresh ones each time, and the test specifies only what matters to it. A test that checks an amount of 0 writes `build({ amount: 0 })`, and every other field fills itself in. The spread isn't an accident: in the section on the original framework you'll see what happens without it.
+Every `build()` calls `defaults()` again, so a factory that generates its values gives fresh ones each time, and the test specifies only what matters to it. A test that checks an amount of 0 writes `build({ amount: 0 })`, and every other field fills itself in. The spread isn't an accident: in the section on the original framework you'll see what happens without it. It's a shallow merge: a nested object in the overrides replaces the default one whole.
 
 **Find it.** Sometimes creating isn't the right choice. Toolshop's products are shared by everyone who practices on the demo site, so the cart test doesn't add one of its own. It asks the API for a product that's in stock, stores its id in `sharedData`, and only then opens the product page. It doesn't assume a particular product exists, or that it's in stock. It finds a product that matches its condition at the moment it runs.
 
 **Share it.** The test uses data that already exists and is shared by everyone, like the demo account. It's the simplest option, and the most fragile. Toolshop's account isn't shared only by our tests, but by everyone who practices on the site, and one person typing a wrong password a few times is enough to stop our CI.
 
-The fix for the locked account moves CI from sharing to creating: a dedicated user, registered once through `POST /users/register` by a small script, with a random address on a reserved domain and credentials stored in GitHub Secrets. A lockout only needs the email and a few wrong passwords, so the protection is that nobody else knows the email: nobody else will ever try to log in with it.
+The fix for the locked account moves CI from sharing to creating: a dedicated user, registered once through `POST /users/register` by a small script, with a random address on a reserved domain and credentials stored in GitHub Secrets. A dedicated, random address that appears nowhere on the demo site makes accidental login attempts much less likely.
+
+Toolshop clears its demo data regularly, and the CI user would go with it. So the registration script runs at the start of every CI run: it creates the user if it's missing, and does nothing if it's already there.
 
 Another option is to register a new user on every run. That's more isolated, but on a public demo site it means leaving a new junk user behind on every push. One fixed user is the more polite trade-off.
 
@@ -108,7 +114,7 @@ Another option is to register a new user on every run. That's more isolated, but
 
 The original framework had a base factory with two methods: `build`, which assembles the data, and `persist`, which saves it. `create` called both. The idea is good. Three details of the implementation taught me what not to do in Pagewright.
 
-**`||` instead of a spread.** Default values were set like this:
+**Defaults applied with `||`.**
 
 ```ts
 amount: partial.amount || 1000,
@@ -124,7 +130,9 @@ One more small point: uniqueness relied on `Date.now()`, in names like `user-${D
 
 None of these actually broke a test. I saw them in the code, and that was enough not to carry them into the template.
 
-**And what happened to the data after the test.** Nothing, on the automation side. There were no delete endpoints, and I wasn't allowed to run delete queries on the database. What did exist was a job owned by the development team, which ran every three days and deleted entities that tests had created, like users and businesses.
+### What happened to the data after the test
+
+In the original framework, nothing, on the automation side. There were no delete endpoints, and I wasn't allowed to run delete queries on the database. What did exist was a job owned by the development team, which ran every three days and deleted entities that tests had created, like users and businesses.
 
 What that means for tests: the test environment is never empty. Between cleanups, data from every earlier run piles up. A test that assumes "the list has one item" will fail, and a test that searches by a name that isn't unique may find the business from two days ago. So a test should look for what it created, by an identifier only it knows, and not rely on an empty state. That's one more reason for real uniqueness, not only between parallel workers.
 
