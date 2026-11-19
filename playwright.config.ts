@@ -41,6 +41,12 @@ export default defineConfig({
       testMatch: 'api/**/*.spec.ts',
     },
     {
+      // Unit tests for core code: no browser, no client, no network.
+      name: 'unit',
+      testDir: 'core/tests',
+      testMatch: '**/*.spec.ts',
+    },
+    {
       // Core action packs tested against real component libraries rendered in the browser.
       // Self-contained: no auth, no client, no base URL and no network access.
       name: 'packs',

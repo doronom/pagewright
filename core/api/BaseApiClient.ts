@@ -22,6 +22,7 @@ type RetryableConfig = InternalAxiosRequestConfig & { retryCount?: number };
 const MAX_RETRIES = 3;
 const RETRYABLE_CODES = ['ECONNRESET', 'ECONNABORTED'];
 const SENSITIVE_HEADER = /authorization|token|secret|api-key|cookie/i;
+const PASSWORD = /password/i;
 
 export class BaseApiClient {
   protected readonly http: AxiosInstance;
@@ -131,15 +132,45 @@ export class BaseApiClient {
   private toCurl(config: InternalAxiosRequestConfig): string {
     const url = axios.getUri(config);
     const headers = Object.entries(config.headers.toJSON())
-      .map(([key, value]) => `-H "${key}: ${SENSITIVE_HEADER.test(key) ? this.mask(String(value)) : value}"`)
+      .map(([key, value]) => `-H "${key}: ${this.isSensitive(key) ? this.mask(key, String(value)) : value}"`)
       .join(' ');
-    const body = config.data
-      ? ` -d '${typeof config.data === 'string' ? config.data : JSON.stringify(config.data)}'`
-      : '';
+    const body = config.data ? ` -d '${this.maskBody(config.data)}'` : '';
     return `curl -X ${config.method?.toUpperCase()} "${url}" ${headers}${body}`;
   }
 
-  private mask(value: string): string {
-    return value.length <= 8 ? '****' : `${value.slice(0, 4)}****${value.slice(-4)}`;
+  /** JSON bodies are logged with sensitive fields masked at any depth. A body that isn't JSON is logged as is. */
+  private maskBody(data: unknown): string {
+    let parsed = data;
+    if (typeof data === 'string') {
+      try {
+        parsed = JSON.parse(data);
+      } catch {
+        return data;
+      }
+    }
+    return JSON.stringify(this.maskFields(parsed));
+  }
+
+  private maskFields(value: unknown): unknown {
+    if (Array.isArray(value)) return value.map((item) => this.maskFields(item));
+    if (value === null || typeof value !== 'object') return value;
+    return Object.fromEntries(
+      Object.entries(value).map(([key, field]) => [
+        key,
+        this.isSensitive(key)
+          ? this.mask(key, typeof field === 'string' ? field : JSON.stringify(field))
+          : this.maskFields(field),
+      ]),
+    );
+  }
+
+  private isSensitive(key: string): boolean {
+    return SENSITIVE_HEADER.test(key) || PASSWORD.test(key);
+  }
+
+  /** Passwords are hidden completely. Tokens and other secrets keep their first and last four characters. */
+  private mask(key: string, value: string): string {
+    if (PASSWORD.test(key) || value.length <= 8) return '****';
+    return `${value.slice(0, 4)}****${value.slice(-4)}`;
   }
 }
