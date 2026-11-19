@@ -79,6 +79,17 @@ export interface ProductDetail extends Product {
   specs: ProductSpec[];
 }
 
+/** Body of POST /users/register. Swagger requires first_name, last_name, email and password. */
+export interface RegisterRequest {
+  first_name: string;
+  last_name: string;
+  email: string;
+  password: string;
+  dob?: string;
+  phone?: string;
+  address?: Partial<Address>;
+}
+
 /** Laravel-style page: GET /products and GET /products/search return 9 items per page. */
 export interface Paginated<T> {
   current_page: number;
@@ -93,6 +104,11 @@ export interface Paginated<T> {
 export class ToolshopApiClient extends BaseApiClient {
   login(email: string, password: string): Promise<ApiResponse<LoginResponse>> {
     return this.post<LoginResponse>('/users/login', { email, password }, { withStatus: true });
+  }
+
+  /** Any status comes back as { data, status }: the caller decides what 409 or 422 means. */
+  register(user: RegisterRequest): Promise<ApiResponse<unknown>> {
+    return this.post<unknown>('/users/register', user, { expectError: true });
   }
 
   getMe(): Promise<ApiResponse<User>> {
