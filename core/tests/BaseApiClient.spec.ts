@@ -11,8 +11,11 @@ class CapturingLogger extends Logger {
     this.debugLines.push(message);
   }
   override info(): void {}
+  readonly errorLines: string[] = [];
   override warn(): void {}
-  override error(): void {}
+  override error(message: string): void {
+    this.errorLines.push(message);
+  }
 }
 
 /**
@@ -22,7 +25,7 @@ class CapturingLogger extends Logger {
 class OfflineApiClient extends BaseApiClient {
   calls = 0;
 
-  constructor(logger: Logger, statuses: number[] = []) {
+  constructor(logger: Logger, statuses: number[] = [], body: unknown = {}) {
     const client: ClientDefinition = {
       name: 'unit',
       baseUrl: () => 'https://example.test',
@@ -33,7 +36,13 @@ class OfflineApiClient extends BaseApiClient {
     const adapter: AxiosAdapter = async (config) => {
       this.calls++;
       const status = statuses.shift() ?? 200;
-      const response: AxiosResponse = { data: {}, status, statusText: String(status), headers: {}, config };
+      const response: AxiosResponse = {
+        data: status >= 400 ? body : {},
+        status,
+        statusText: String(status),
+        headers: {},
+        config,
+      };
       if (config.validateStatus && !config.validateStatus(status)) {
         throw new AxiosError(
           `Request failed with status code ${status}`,
@@ -113,6 +122,28 @@ test.describe('request logging', () => {
   });
 });
 
+test.describe('query logging', () => {
+  test('masks sensitive query parameters and keeps the others readable', async () => {
+    const logger = new CapturingLogger();
+    const api = new OfflineApiClient(logger);
+    const password = 'Qp4!mZt8@Lr2';
+
+    await api.get('/reset', {
+      params: { email: 'someone@example.test', password, reset_token: 'rst_1234567890abcdef', page: 2 },
+    });
+    await api.get('/plain', { params: { q: 'hammer drill', page: 1 } });
+
+    const [masked, plain] = logger.debugLines;
+    const url = new URL(/curl -X GET "([^"]+)"/.exec(masked)![1]);
+    expect(url.searchParams.get('password')).toBe('****');
+    expect(url.searchParams.get('reset_token')).toBe('rst_****cdef');
+    expect(url.searchParams.get('email')).toBe('someone@example.test');
+    expect(url.searchParams.get('page')).toBe('2');
+    expectNoPartOf(password, masked);
+    expect(plain).toContain('"https://api.example.test/plain?q=hammer+drill&page=1"');
+  });
+});
+
 // A retry waits 2 seconds before the second attempt, so each retried call here takes about that long.
 test.describe('retries', () => {
   test('a POST that gets 503 is not retried', async () => {
@@ -145,5 +176,29 @@ test.describe('retries', () => {
     const api = new OfflineApiClient(new CapturingLogger(), [404]);
     await expect(api.get('/products/missing')).rejects.toThrow('status code 404');
     expect(api.calls).toBe(1);
+  });
+});
+
+test.describe('error logging', () => {
+  test('masks sensitive fields in a logged error response', async () => {
+    const logger = new CapturingLogger();
+    const body = {
+      message: 'Session expired',
+      access_token: 'eyJhbGciOiJIUzI1NiJ9.expired.sig1234',
+      user: { email: 'someone@example.test', password: 'Pw-In-Response-77!' },
+    };
+    const api = new OfflineApiClient(logger, [401], body);
+
+    await expect(api.get('/users/me')).rejects.toThrow('status code 401');
+
+    expect(logger.errorLines).toHaveLength(1);
+    const logged = JSON.parse(logger.errorLines[0]);
+    expect(logged).toMatchObject({ method: 'GET', url: '/users/me', status: 401, code: 'ERR_BAD_RESPONSE' });
+    expect(logged.data).toEqual({
+      message: 'Session expired',
+      access_token: 'eyJh****1234',
+      user: { email: 'someone@example.test', password: '****' },
+    });
+    expectNoPartOf('Pw-In-Response-77!', logger.errorLines[0]);
   });
 });

@@ -133,7 +133,7 @@ export class BaseApiClient {
       ? {
           status: error.response?.status,
           code: error.code,
-          data: error.response?.data,
+          data: this.maskData(error.response?.data),
           message: error.message,
         }
       : { message: String(error) };
@@ -141,25 +141,44 @@ export class BaseApiClient {
   }
 
   private toCurl(config: InternalAxiosRequestConfig): string {
-    const url = axios.getUri(config);
+    const url = this.maskQuery(axios.getUri(config));
     const headers = Object.entries(config.headers.toJSON())
       .map(([key, value]) => `-H "${key}: ${this.isSensitive(key) ? this.mask(key, String(value)) : value}"`)
       .join(' ');
-    const body = config.data ? ` -d '${this.maskBody(config.data)}'` : '';
+    const masked = config.data ? this.maskData(config.data) : undefined;
+    const body = config.data ? ` -d '${typeof masked === 'string' ? masked : JSON.stringify(masked)}'` : '';
     return `curl -X ${config.method?.toUpperCase()} "${url}" ${headers}${body}`;
   }
 
-  /** JSON bodies are logged with sensitive fields masked at any depth. A body that isn't JSON is logged as is. */
-  private maskBody(data: unknown): string {
-    let parsed = data;
-    if (typeof data === 'string') {
-      try {
-        parsed = JSON.parse(data);
-      } catch {
-        return data;
-      }
+  /** Query parameters with a sensitive name are masked like headers. A URL without one is returned untouched. */
+  private maskQuery(url: string): string {
+    let parsed: URL;
+    try {
+      parsed = new URL(url);
+    } catch {
+      return url;
     }
-    return JSON.stringify(this.maskFields(parsed));
+    const sensitive = [...parsed.searchParams.keys()].filter((key) => this.isSensitive(key));
+    if (!sensitive.length) return url;
+    for (const key of new Set(sensitive)) {
+      const values = parsed.searchParams.getAll(key);
+      parsed.searchParams.delete(key);
+      for (const value of values) parsed.searchParams.append(key, this.mask(key, value));
+    }
+    return parsed.toString();
+  }
+
+  /**
+   * Request and response bodies are logged with sensitive fields masked at any depth. A JSON string is parsed first;
+   * a body that isn't JSON is logged as is.
+   */
+  private maskData(data: unknown): unknown {
+    if (typeof data !== 'string') return this.maskFields(data);
+    try {
+      return this.maskFields(JSON.parse(data));
+    } catch {
+      return data;
+    }
   }
 
   private maskFields(value: unknown): unknown {
