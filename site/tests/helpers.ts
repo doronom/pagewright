@@ -51,6 +51,10 @@ export function contrastRatio(foreground: string, background: string): number {
  */
 export function requiredRoutes(testInfo: TestInfo): string[] {
   return distDir(testInfo) === 'dist-drafts'
-    ? ['articles/dynamicpage-and-actions/', 'articles/authentication-and-fixtures/']
+    ? [
+        'articles/dynamicpage-and-actions/',
+        'articles/authentication-and-fixtures/',
+        'articles/api-layer-and-test-data/',
+      ]
     : [];
 }

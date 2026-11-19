@@ -282,3 +282,72 @@ test.describe('series part 3 walkthroughs', () => {
     });
   });
 });
+
+// Series part 4 has one walkthrough with 3 tabs. "4xx: fails at once" ends in a failure, the other two in success.
+test.describe('series part 4 walkthrough', () => {
+  const PART_4 = 'articles/api-layer-and-test-data/';
+  const TABS = [
+    { tab: 'retry', steps: 8, node: 'result', status: 'success' },
+    { tab: 'fail', steps: 6, node: 'result', status: 'failure' },
+    { tab: 'expect', steps: 5, node: 'test', status: 'success' },
+  ] as const;
+
+  function walkthrough(page: Page) {
+    return page.locator('[data-test="flow-walkthrough"][data-test-id="api-client-flows"]');
+  }
+
+  test('the walkthrough enhances', async ({ page }) => {
+    await page.goto(PART_4);
+    await expect(page.getByTestId('flow-walkthrough')).toHaveCount(1);
+    const root = walkthrough(page);
+    await expect(root.getByTestId('flow-controls').first()).toBeVisible();
+    await expect(root.getByTestId('flow-step').first()).toBeVisible();
+    await expect(root.getByTestId('flow-step').nth(1)).toBeHidden();
+    await expect(root.getByTestId('flow-tab')).toHaveText([
+      '5xx: retried',
+      '4xx: fails at once',
+      'expectError',
+    ]);
+  });
+
+  for (const { tab, steps, node, status } of TABS) {
+    test(`"${tab}" reaches its last step, which shows ${status}`, async ({ page }) => {
+      await page.goto(PART_4);
+      const root = walkthrough(page);
+      await root.locator(`[data-test="flow-tab"][data-flow-tab="${tab}"]`).click();
+      const panel = root.locator(`[data-test="flow-panel"][data-flow-panel="${tab}"]`);
+      await expect(panel).toBeVisible();
+      await expect(panel.getByTestId('flow-step')).toHaveCount(steps);
+
+      await panel.getByTestId('flow-step-dot').last().click();
+      const last = panel.getByTestId('flow-step').last();
+      await expect(last).toBeVisible();
+      await expect(last).toHaveAttribute('data-status', status);
+      await expect(panel.locator(`[data-test="flow-node"][data-node="${node}"]`)).toHaveClass(
+        new RegExp(`\\bis-${status}\\b`),
+      );
+      await expect(panel.getByTestId('flow-next')).toBeDisabled();
+    });
+  }
+
+  test.describe('at 360px', () => {
+    test.use({ viewport: { width: 360, height: 780 } });
+
+    test('nothing overflows on any tab', async ({ page }) => {
+      await page.goto(PART_4);
+      const overflows = () =>
+        page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
+      expect(await overflows()).toBe(false);
+      for (const { tab } of TABS) {
+        const root = walkthrough(page);
+        await root.locator(`[data-test="flow-tab"][data-flow-tab="${tab}"]`).click();
+        const panel = root.locator(`[data-test="flow-panel"][data-flow-panel="${tab}"]`);
+        await panel.getByTestId('flow-step-dot').last().click();
+        await expect(panel.getByTestId('flow-step').last()).toBeVisible();
+        expect(await overflows(), `${tab} makes the page scroll sideways`).toBe(false);
+        const panelOverflow = await panel.evaluate((el) => el.scrollWidth - el.clientWidth);
+        expect(panelOverflow, `${tab} panel overflows by ${panelOverflow}px`).toBeLessThanOrEqual(0);
+      }
+    });
+  });
+});

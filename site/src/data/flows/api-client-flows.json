@@ -1,0 +1,418 @@
+{
+  "id": "api-client-flows",
+  "title": "Three paths through BaseApiClient",
+  "intro": "The same request code, three different endings. Press Play, or step through manually (arrow keys work too).",
+  "flows": [
+    {
+      "id": "retry",
+      "label": "5xx: retried",
+      "summary": "A server error is retried with a growing wait, and the test never sees it.",
+      "height": 280,
+      "nodes": [
+        {
+          "id": "test",
+          "label": "the test",
+          "sub": "calls the API client",
+          "x": 90,
+          "y": 40
+        },
+        {
+          "id": "send",
+          "label": "send()",
+          "sub": "one path for every method",
+          "x": 260,
+          "y": 40
+        },
+        {
+          "id": "log",
+          "label": "curl log",
+          "sub": "request interceptor",
+          "x": 430,
+          "y": 40
+        },
+        {
+          "id": "result",
+          "label": "result",
+          "sub": "back to the test",
+          "x": 90,
+          "y": 120
+        },
+        {
+          "id": "retry",
+          "label": "retryRequest",
+          "sub": "response interceptor",
+          "x": 260,
+          "y": 120
+        },
+        {
+          "id": "server",
+          "label": "Toolshop API",
+          "sub": "answers",
+          "x": 430,
+          "y": 120
+        },
+        {
+          "id": "error",
+          "label": "logError",
+          "sub": "the full error",
+          "x": 260,
+          "y": 200
+        }
+      ],
+      "edges": [
+        [
+          "test",
+          "send"
+        ],
+        [
+          "send",
+          "log"
+        ],
+        [
+          "log",
+          "server"
+        ],
+        [
+          "server",
+          "retry"
+        ],
+        [
+          "retry",
+          "error"
+        ],
+        [
+          "send",
+          "result"
+        ],
+        [
+          "result",
+          "test"
+        ],
+        [
+          "retry",
+          "send"
+        ],
+        [
+          "error",
+          "result"
+        ]
+      ],
+      "steps": [
+        {
+          "node": "test",
+          "title": "The test makes a call",
+          "text": "Any call: a GET for products, a POST to the cart. Nothing in the test is about retries."
+        },
+        {
+          "node": "send",
+          "title": "Every method goes through send",
+          "where": "core/api/BaseApiClient.ts",
+          "text": "get, post, put, patch and delete all build a config and hand it to one method, so they all behave the same.",
+          "code": "private async send<T>("
+        },
+        {
+          "node": "log",
+          "title": "The request is logged as curl",
+          "where": "core/api/BaseApiClient.ts",
+          "text": "The request interceptor prints the request as it really goes out, with passwords hidden and other sensitive values masked.",
+          "code": "this.logger.debug(this.toCurl(config));"
+        },
+        {
+          "node": "server",
+          "title": "The server answers 503",
+          "text": "A momentary outage on the server's side. Nothing is wrong with the request itself."
+        },
+        {
+          "node": "retry",
+          "title": "5xx is retryable",
+          "where": "core/api/BaseApiClient.ts",
+          "text": "The response interceptor checks the status and the error code. A 5xx, a dropped connection or a timeout can be retried.",
+          "code": "const retryable = status >= 500 || RETRYABLE_CODES.includes(error.code ?? '');"
+        },
+        {
+          "node": "retry",
+          "title": "Wait, then send it again",
+          "where": "core/api/BaseApiClient.ts",
+          "text": "The first retry waits 2 seconds, then 4, then 8. At most three retries.",
+          "code": "await sleep(delay);"
+        },
+        {
+          "node": "server",
+          "title": "This time it answers 200",
+          "text": "The server is back, and the same request succeeds."
+        },
+        {
+          "node": "result",
+          "title": "The test gets the data",
+          "text": "The test receives the response data as if the first attempt had worked. The retry shows up only in the log.",
+          "status": "success"
+        }
+      ]
+    },
+    {
+      "id": "fail",
+      "label": "4xx: fails at once",
+      "summary": "An answer from the server is not an outage, so it is never retried.",
+      "height": 280,
+      "nodes": [
+        {
+          "id": "test",
+          "label": "the test",
+          "sub": "calls the API client",
+          "x": 90,
+          "y": 40
+        },
+        {
+          "id": "send",
+          "label": "send()",
+          "sub": "one path for every method",
+          "x": 260,
+          "y": 40
+        },
+        {
+          "id": "log",
+          "label": "curl log",
+          "sub": "request interceptor",
+          "x": 430,
+          "y": 40
+        },
+        {
+          "id": "result",
+          "label": "result",
+          "sub": "back to the test",
+          "x": 90,
+          "y": 120
+        },
+        {
+          "id": "retry",
+          "label": "retryRequest",
+          "sub": "response interceptor",
+          "x": 260,
+          "y": 120
+        },
+        {
+          "id": "server",
+          "label": "Toolshop API",
+          "sub": "answers",
+          "x": 430,
+          "y": 120
+        },
+        {
+          "id": "error",
+          "label": "logError",
+          "sub": "the full error",
+          "x": 260,
+          "y": 200
+        }
+      ],
+      "edges": [
+        [
+          "test",
+          "send"
+        ],
+        [
+          "send",
+          "log"
+        ],
+        [
+          "log",
+          "server"
+        ],
+        [
+          "server",
+          "retry"
+        ],
+        [
+          "retry",
+          "error"
+        ],
+        [
+          "send",
+          "result"
+        ],
+        [
+          "result",
+          "test"
+        ],
+        [
+          "retry",
+          "send"
+        ],
+        [
+          "error",
+          "result"
+        ]
+      ],
+      "steps": [
+        {
+          "node": "test",
+          "title": "The test makes a call",
+          "text": "The same call as in the first tab."
+        },
+        {
+          "node": "send",
+          "title": "Through send",
+          "where": "core/api/BaseApiClient.ts",
+          "text": "Same path, same logging.",
+          "code": "private async send<T>("
+        },
+        {
+          "node": "server",
+          "title": "The server answers 404",
+          "text": "The resource isn't there. Asking again won't change that answer."
+        },
+        {
+          "node": "retry",
+          "title": "4xx is not retryable",
+          "where": "core/api/BaseApiClient.ts",
+          "text": "The status is below 500 and it's not a network error, so the interceptor passes the error on without waiting.",
+          "code": "const retryable = status >= 500 || RETRYABLE_CODES.includes(error.code ?? '');"
+        },
+        {
+          "node": "error",
+          "title": "The error is logged in full",
+          "where": "core/api/BaseApiClient.ts",
+          "text": "Method, URL, status, error code and response body, on one line of JSON, before the error is thrown.",
+          "code": "this.logger.error(JSON.stringify({ method: config.method, url: config.url, ...details }));"
+        },
+        {
+          "node": "result",
+          "title": "The test fails right away",
+          "text": "No 14 seconds of retries: the test fails with the real status, and the log line next to it says why.",
+          "status": "failure"
+        }
+      ]
+    },
+    {
+      "id": "expect",
+      "label": "expectError",
+      "summary": "A negative test asks for the error as a value, instead of catching it.",
+      "height": 280,
+      "nodes": [
+        {
+          "id": "test",
+          "label": "the test",
+          "sub": "calls the API client",
+          "x": 90,
+          "y": 40
+        },
+        {
+          "id": "send",
+          "label": "send()",
+          "sub": "one path for every method",
+          "x": 260,
+          "y": 40
+        },
+        {
+          "id": "log",
+          "label": "curl log",
+          "sub": "request interceptor",
+          "x": 430,
+          "y": 40
+        },
+        {
+          "id": "result",
+          "label": "result",
+          "sub": "back to the test",
+          "x": 90,
+          "y": 120
+        },
+        {
+          "id": "retry",
+          "label": "retryRequest",
+          "sub": "response interceptor",
+          "x": 260,
+          "y": 120
+        },
+        {
+          "id": "server",
+          "label": "Toolshop API",
+          "sub": "answers",
+          "x": 430,
+          "y": 120
+        },
+        {
+          "id": "error",
+          "label": "logError",
+          "sub": "the full error",
+          "x": 260,
+          "y": 200
+        }
+      ],
+      "edges": [
+        [
+          "test",
+          "send"
+        ],
+        [
+          "send",
+          "log"
+        ],
+        [
+          "log",
+          "server"
+        ],
+        [
+          "server",
+          "retry"
+        ],
+        [
+          "retry",
+          "error"
+        ],
+        [
+          "send",
+          "result"
+        ],
+        [
+          "result",
+          "test"
+        ],
+        [
+          "retry",
+          "send"
+        ],
+        [
+          "error",
+          "result"
+        ]
+      ],
+      "steps": [
+        {
+          "node": "test",
+          "title": "A negative test",
+          "where": "clients/toolshop/tests/api/auth.spec.ts",
+          "text": "The test logs in with an email that doesn't exist, and says up front that it expects an error.",
+          "code": "await api.post('/users/login', { email, password }, { expectError: true });"
+        },
+        {
+          "node": "send",
+          "title": "Any status is accepted",
+          "where": "core/api/BaseApiClient.ts",
+          "text": "With expectError, send tells axios that every status is valid, so nothing is thrown for a 4xx.",
+          "code": "...(options.expectError && { validateStatus: () => true }),"
+        },
+        {
+          "node": "server",
+          "title": "The server answers 401",
+          "text": "The unknown user is rejected. For this test, that's the expected answer."
+        },
+        {
+          "node": "result",
+          "title": "Status and body come back",
+          "where": "core/api/BaseApiClient.ts",
+          "text": "Instead of only the data, the call returns both the status and the body. The overloads make this the return type only when expectError or withStatus is set.",
+          "code": "return options.withStatus || options.expectError"
+        },
+        {
+          "node": "test",
+          "title": "The test asserts the status",
+          "where": "clients/toolshop/tests/api/auth.spec.ts",
+          "text": "A plain assertion, no try/catch.",
+          "code": "expect(status).toBe(401);",
+          "status": "success"
+        }
+      ]
+    }
+  ]
+}

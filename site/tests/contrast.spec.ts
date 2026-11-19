@@ -11,7 +11,12 @@ const THEMES = ['dark', 'light'] as const;
 
 function routes(testInfo: TestInfo): string[] {
   return distDir(testInfo) === 'dist-drafts'
-    ? ['articles/why-config-driven/', 'articles/dynamicpage-and-actions/', 'articles/authentication-and-fixtures/']
+    ? [
+        'articles/why-config-driven/',
+        'articles/dynamicpage-and-actions/',
+        'articles/authentication-and-fixtures/',
+        'articles/api-layer-and-test-data/',
+      ]
     : [''];
 }
 
