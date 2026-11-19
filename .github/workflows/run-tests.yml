@@ -29,6 +29,7 @@ jobs:
       # Push and pull request run only the api project: the demo site's bot protection blocks the UI login
       # on CI runners. A manual run (workflow_dispatch) uses the chosen project, or the full suite when empty.
       project: ${{ github.event_name == 'workflow_dispatch' && inputs.project || github.event_name != 'workflow_dispatch' && 'api' || '' }}
+      register_ci_user: ${{ (inputs.client || 'toolshop') == 'toolshop' }}
     # A Toolshop user registered for CI only (scripts/register-ci-user.ts), so a locked public demo account
     # can't break the build. Local runs keep the demo account from env/.env.<TEST_ENV>.
     secrets:

@@ -15,6 +15,10 @@ on:
         description: Playwright project to run (ui, api), empty for all
         type: string
         default: ''
+      register_ci_user:
+        description: Register the Toolshop CI user (APP_EMAIL / APP_PASSWORD) before the tests, if it's missing
+        type: boolean
+        default: false
     secrets:
       APP_EMAIL:
         required: false
@@ -41,6 +45,15 @@ jobs:
           cache: npm
 
       - run: npm ci
+
+      # Toolshop clears its demo data regularly, and the CI user goes with it. The script registers the user if it's
+      # missing (201) and does nothing if it exists (409). It never logs in and never prints the password.
+      - name: Ensure the Toolshop CI user exists
+        if: inputs.register_ci_user
+        run: npx tsx scripts/register-ci-user.ts
+        env:
+          TOOLSHOP_CI_EMAIL: ${{ secrets.APP_EMAIL }}
+          TOOLSHOP_CI_PASSWORD: ${{ secrets.APP_PASSWORD }}
 
       - run: npx playwright install --with-deps chromium
 

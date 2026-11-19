@@ -200,9 +200,10 @@ dispatch, because the Toolshop demo site's bot protection blocks the UI login on
 
 `.github/workflows/run-tests.yml` calls it on push to `main`, on pull requests, and on manual dispatch (with inputs),
 defaulting to `toolshop` / `dev`. CI logs in to Toolshop as its own user, not the public customer demo account,
-which anyone can lock with failed logins. The user was registered once with `scripts/register-ci-user.ts`, and its
-credentials are the repository secrets `TOOLSHOP_CI_EMAIL` and `TOOLSHOP_CI_PASSWORD`, which `run-tests.yml` maps to
-`APP_EMAIL` and `APP_PASSWORD`. A job that calls a reusable workflow cannot set `env`, so the values travel through
+which anyone can lock with failed logins. Its credentials are the repository secrets `TOOLSHOP_CI_EMAIL` and
+`TOOLSHOP_CI_PASSWORD`, which `run-tests.yml` maps to `APP_EMAIL` and `APP_PASSWORD`. Toolshop clears its demo data
+regularly, so each Toolshop job first runs `scripts/register-ci-user.ts` (`register_ci_user: true`): it registers the
+user if it's missing and does nothing if it exists. A job that calls a reusable workflow cannot set `env`, so the values travel through
 the `secrets` map. Local runs keep the demo account from `env/.env.dev`.
 
 Real clients must not hard-code credentials. Store them as repository or environment secrets and call the reusable
