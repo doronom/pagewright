@@ -8,6 +8,7 @@ test('production build contains no draft pages', async ({ request }) => {
     'articles/',
     'articles/api-layer-and-test-data/',
     'articles/authentication-and-fixtures/',
+    'articles/ci-cd-and-observability/',
     'articles/dynamicpage-and-actions/',
     'articles/why-config-driven/',
   ]);
@@ -80,4 +81,31 @@ test('series part 4 is published, in the feed, and follows part 3', async ({ pag
   await expect(page).toHaveURL(/\/articles\/api-layer-and-test-data\/$/);
   await expect(page.getByTestId('page-title')).toHaveText('The API layer and test data');
   await expect(page.getByTestId('series-nav-prev')).toHaveAttribute('href', /\/articles\/authentication-and-fixtures\/$/);
+});
+
+test('series part 5 is published, in the feed, and follows part 4', async ({ page, request }) => {
+  const PART_5 = 'articles/ci-cd-and-observability/';
+  expect((await request.get(PART_5)).status()).toBe(200);
+  expect(sitemapPaths('dist')).toContain(PART_5);
+  const rss = await (await request.get('rss.xml')).text();
+  expect(rss).toContain(PART_5);
+
+  await page.goto('series/config-driven-framework/');
+  await expect(page.locator('[data-test="series-part-row"][data-test-part="5"]')).toHaveAttribute(
+    'data-test-status',
+    'published',
+  );
+
+  await page.goto('articles/api-layer-and-test-data/');
+  await page.getByTestId('series-nav-next').click();
+  await expect(page).toHaveURL(/\/articles\/ci-cd-and-observability\/$/);
+  await expect(page.getByTestId('page-title')).toHaveText('CI/CD and observability');
+  await expect(page.getByTestId('series-badge')).toHaveText(/Part 5 of 6/);
+  await expect(page.getByTestId('draft-badge')).toHaveCount(0);
+  await expect(page.getByTestId('series-nav-prev')).toHaveAttribute('href', /\/articles\/api-layer-and-test-data\/$/);
+  // Part 6 is still a draft, so the next part is "coming soon", not a link.
+  const next = page.getByTestId('series-nav-next');
+  await expect(next).toHaveAttribute('data-test-status', 'coming-soon');
+  await expect(next.locator('a')).toHaveCount(0);
+  expect(await next.evaluate((el) => el.tagName)).not.toBe('A');
 });

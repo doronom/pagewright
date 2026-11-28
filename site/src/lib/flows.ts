@@ -14,6 +14,38 @@ export interface FlowSource {
   steps: FlowSourceStep[];
 }
 
+export interface FlowGraph {
+  id: string;
+  nodes: { id: string }[];
+  edges: [string, string][];
+  steps: { node: string; also?: string[] }[];
+}
+
+/**
+ * Checks that every edge, every step's `node` and every id in a step's `also` names a node of its flow.
+ * Throws, and so fails the build, on the first unknown id.
+ */
+export function validateFlowNodes(setId: string, flows: FlowGraph[]): void {
+  for (const flow of flows) {
+    const ids = new Set(flow.nodes.map((n) => n.id));
+    for (const [from, to] of flow.edges) {
+      if (!ids.has(from) || !ids.has(to)) {
+        throw new Error(`FlowWalkthrough "${setId}/${flow.id}": edge ${from} -> ${to} references an unknown node`);
+      }
+    }
+    for (const [i, step] of flow.steps.entries()) {
+      if (!ids.has(step.node)) {
+        throw new Error(`FlowWalkthrough "${setId}/${flow.id}": step ${i + 1} references unknown node "${step.node}"`);
+      }
+      for (const other of step.also ?? []) {
+        if (!ids.has(other)) {
+          throw new Error(`FlowWalkthrough "${setId}/${flow.id}": step ${i + 1} references unknown node "${other}" in also`);
+        }
+      }
+    }
+  }
+}
+
 const squash = (text: string) => text.replace(/\s+/g, '');
 
 /**

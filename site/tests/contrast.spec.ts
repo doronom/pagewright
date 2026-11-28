@@ -3,7 +3,7 @@ import { contrastRatio, distDir } from './helpers';
 
 // WCAG AA for normal text is 4.5:1. Checks the token values the built CSS actually ships, then the
 // rendered text of every flow walkthrough on the page. Runs in both projects: the production build
-// checks the home page, the drafts build checks series parts 1 to 3, which have the walkthroughs.
+// checks the home page, the drafts build checks series parts 1 to 5, which have the walkthroughs and the workflow graphs.
 const AA = 4.5;
 const FOREGROUNDS = ['--text', '--text-muted', '--text-faint', '--primary'];
 const BACKGROUNDS = ['--bg', '--surface-lowest', '--surface-low', '--surface'];
@@ -16,6 +16,7 @@ function routes(testInfo: TestInfo): string[] {
         'articles/dynamicpage-and-actions/',
         'articles/authentication-and-fixtures/',
         'articles/api-layer-and-test-data/',
+        'articles/ci-cd-and-observability/',
       ]
     : [''];
 }
@@ -55,12 +56,12 @@ interface TextSample {
 }
 
 /**
- * Every visible text node inside the walkthroughs, with its color and the color actually behind it
+ * Every visible text node inside the elements matching `rootSelector` (the walkthroughs, or the workflow graphs), with its color and the color actually behind it
  * (translucent and color-mix() backgrounds composited on a canvas). SVG labels sit on their node's rect.
  * Code blocks are left out: their colors are the Shiki tokens. Disabled buttons are exempt in WCAG.
  */
-async function walkthroughText(page: Page): Promise<TextSample[]> {
-  return page.evaluate(async () => {
+async function walkthroughText(page: Page, rootSelector = '[data-test="flow-walkthrough"]'): Promise<TextSample[]> {
+  return page.evaluate(async (rootSelector) => {
     // Read the settled colors, not a frame in the middle of a theme or step transition. With two
     // walkthroughs on a page, one can still be animating while the other is being stepped.
     const transitions = document.getAnimations().filter((animation) => animation instanceof CSSTransition);
@@ -96,7 +97,7 @@ async function walkthroughText(page: Page): Promise<TextSample[]> {
     };
 
     const samples: { label: string; fg: string; bg: string }[] = [];
-    for (const root of document.querySelectorAll('[data-test="flow-walkthrough"]')) {
+    for (const root of document.querySelectorAll(rootSelector)) {
       const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
       for (let text = walker.nextNode(); text; text = walker.nextNode()) {
         const el = text.parentElement;
@@ -120,7 +121,7 @@ async function walkthroughText(page: Page): Promise<TextSample[]> {
       }
     }
     return samples;
-  });
+  }, rootSelector);
 }
 
 test('flow walkthrough text meets WCAG AA in both themes', async ({ page }, testInfo) => {
@@ -158,6 +159,35 @@ test('flow walkthrough text meets WCAG AA in both themes', async ({ page }, test
     contentType: 'text/plain',
   });
   if (roots) expect(rows.length).toBeGreaterThan(0);
+  expect(failures, failures.join('\n')).toEqual([]);
+});
+
+// The workflow graphs in series part 5 are static SVG: job names and matrix counts on their cards, and the caption.
+test('workflow graph text meets WCAG AA in both themes', async ({ page }, testInfo) => {
+  const rows: string[] = [];
+  const failures: string[] = [];
+  let graphs = 0;
+  for (const path of routes(testInfo)) {
+    await page.goto(path);
+    const count = await page.locator('figure.wfg').count();
+    graphs += count;
+    if (!count) continue;
+    for (const theme of THEMES) {
+      await page.evaluate((t) => document.documentElement.setAttribute('data-theme', t), theme);
+      for (const s of await walkthroughText(page, 'figure.wfg')) {
+        const ratio = contrastRatio(s.fg, s.bg);
+        const line = `${theme.padEnd(5)} ${path.padEnd(38)} ${s.fg} on ${s.bg} ${ratio.toFixed(2)}:1  ${s.label}`;
+        rows.push(line);
+        if (ratio < AA) failures.push(line);
+      }
+    }
+  }
+  await test.info().attach('workflow-graph-contrast.txt', {
+    body: rows.join('\n') || 'no workflow graph',
+    contentType: 'text/plain',
+  });
+  if (distDir(testInfo) === 'dist-drafts') expect(graphs).toBe(2);
+  if (graphs) expect(rows.length).toBeGreaterThan(0);
   expect(failures, failures.join('\n')).toEqual([]);
 });
 

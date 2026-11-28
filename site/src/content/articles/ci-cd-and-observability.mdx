@@ -1,0 +1,144 @@
+---
+title: CI/CD and observability
+description: How a full test run went from 50 minutes to 16-18 while the suite grew past 220 tests, what broke when I split it into parallel jobs, and how to read a failure whose evidence is spread across machines.
+date: 2026-11-29
+series: config-driven-framework
+seriesPart: 5
+tags: [playwright, ci-cd, github-actions, observability]
+featured: false
+draft: false
+---
+
+import FlowWalkthrough from '../../components/FlowWalkthrough.astro';
+import ciFlows from '../../data/flows/ci-job-flows.json';
+import WorkflowGraph from '../../components/WorkflowGraph.astro';
+import finalWorkflow from '../../data/final-workflow.json';
+import stage4Workflow from '../../data/stage4-workflow.json';
+
+## A suite nobody waits for
+
+In the third article I explained how a token's lifetime was cut to half an hour, while our test run took longer than that. The refresh mechanism helped, but what really solved the problem was the run dropping below 20 minutes.
+
+Run time isn't a matter of comfort. A suite that takes 50 minutes stops running on every PR, and a developer who waits an hour for an answer has moved on to the next task by the time it arrives. When the run is long, nobody waits for it, and the tests turn from feedback into a report people read later, if at all.
+
+This article is about the original framework, not Pagewright. It follows the run time down through five stages, the hidden dependencies that surfaced when the tests left a single machine, and the tools that helped when a failure's evidence was spread across several.
+
+## From 50 to 18 minutes, in five stages
+
+It wasn't a straight line. Run time went down, up, and down again, while the number of tests only went up:
+
+| Stage | Tests | What changed | Full run |
+| --- | --- | --- | --- |
+| 1 | 40-45 | One job, one test after another | 50 min |
+| 2 | ~70 | First split into parallel jobs | About half |
+| 3 | ~140 | More tests on the same jobs | 39-41 min |
+| 4 | ~170 | Session dependency removed, long jobs split | 24-25 min |
+| 5 | 220+ | All jobs in one parallel stage, slow jobs split, less seeding | 16-18 min |
+
+At first there were 40 to 45 tests in one job, one after the other. The longest were the navigation tests, which walk through every screen of a whole application. The run time was simply the sum of all of them: 50 minutes. At around 70 tests I split them into parallel jobs, and the time dropped by about half. Then tests kept piling up, and at around 140 the run was back at about 40 minutes. The first split was a one-time saving, and growth ate it.
+
+Step through the shape of the run at three of these stages. The job names are generic, and the number of jobs is approximate:
+
+<FlowWalkthrough data={ciFlows} />
+
+### I expected 10 minutes and got 2
+
+The first improvement I tried looked like a sure win. Until then every job installed its dependencies and browsers from scratch, each on its own. Instead, a build job installed them once and saved them to the cache, and every job restored the same prepared environment from it. This was only the environment; sessions and test data are a different story, told below. Along the way it turned out that even after the restore, the install step still ran in every job, because it was missing a condition to skip it when the cache was found. One line fixed that:
+
+```yaml
+- name: Setup Environment
+  if: steps.cache.outputs.cache-hit != 'true'
+```
+
+On paper this promised about 10 minutes: a few minutes of setup, times the number of jobs. The next run went from 41:19 to 39:06. Two minutes.
+
+The math wasn't wrong; it answered a different question. When jobs run in parallel, the run ends when the longest job ends. Saving a minute in ten jobs that are waiting for the longest one anyway shortens nothing. Only the minute saved in the longest job counts. From then on, the one question I asked before every change was: what does it do to the longest job?
+
+### Jobs that waited for a bug that was already fixed
+
+The next stage came from two changes: removing the session dependency described in the next section, and splitting long jobs by area. The send tests, for example, became three jobs. The run dropped from 40 minutes to 24-25. This is how that run looked in GitHub Actions, with the job names exactly as they were written. It's wide, so it scrolls sideways:
+
+<WorkflowGraph data={stage4Workflow} />
+
+Look at it through the question of the longest job, and the critical path stops being a single job. It's a chain. The E2E jobs were defined with `needs` on the API jobs, so they didn't start until the API jobs finished:
+
+```yaml
+needs: [setup-and-provision, api-real-tests, api-other-tests]
+```
+
+I added that dependency myself, on purpose. When an API test and an E2E test created two send transactions at the same time, the server failed. It was a server bug, not a test bug, and until it was fixed, the only way to get a green run was to keep the two apart in time. One line of YAML turned two parallel stages into consecutive ones.
+
+When the development team fixed the bug, the reason for the dependency was gone. I removed it, and every test job could start right after setup, in one parallel stage. The lesson isn't that the dependency was unnecessary; it's that it was a workaround for a bug. A workaround like that in CI is worth marking as one, with the bug it exists for, so that when the bug is closed someone remembers to take it out.
+
+### The first diagnosis was wrong
+
+With everything in one stage, two jobs were left that took about 12 minutes each, and now they set the run time. The first analysis blamed a search for a shared transaction, and it sounded reasonable. Measuring per test showed something else: most of the time went into preparing data. One file created four full transactions through the back-office system, so each test would have its own.
+
+The fix went two ways. Two tests that could share a transaction shared one, and a third test was folded into a related one, so four transactions became two. And each of the two jobs was split into two that run in parallel. Together with removing waits that weren't needed, the run reached 16 to 18 minutes, and stayed there even when the suite passed 220 tests.
+
+The lesson here is the same as with the cache: measure before you fix. Both times, the reasonable explanation missed where the time actually went.
+
+This last stage is the one I still have the workflow file for. Every test job starts right after setup:
+
+<WorkflowGraph data={finalWorkflow} />
+
+## What broke when I split it
+
+As long as all the tests run in one job, they share one machine, one file system and a fixed order. A test can rely, without anyone noticing, on something an earlier test left behind. Splitting into jobs exposed exactly those dependencies.
+
+The clearest example was the session of a special user. In the middle of the run, one test created a user with permissions and features that the setup user didn't have, and saved its session. Several other tests used that session, because they needed exactly those permissions.
+
+In one job that worked, because the test that created the user ran first. In separate jobs it didn't: the tests that depended on that session ran on other machines, without the file, and their jobs couldn't run in parallel with the job that created it.
+
+The fix wasn't to pass that file from one test job to another, but to remove the need for it. I changed the user created in setup so it had exactly the same permissions and features as the user created mid-run. Setup uploads the sessions it saves as a workflow artifact, and every job downloads them before its tests start. Once every test used only those sessions, no test job depended on a file another test job created.
+
+Without that change, nothing else in this story would have worked. You can't run jobs in parallel while one of them is waiting for a file another one creates.
+
+### Four jobs, one file
+
+The opposite problem came up when I split the send tests into parallel jobs, three at first and later four. Each of those tests saves the details of the transaction it created to a data file, so later steps can find it. All those files lived in one `test-data` folder, which moved between jobs as an artifact, and the file name was built only from the transaction type. Every send flow, whether fiat, crypto or router, wrote to the same file ending in `SEND`. In one job nobody noticed, because the flows ran one after another. In parallel jobs, one flow's data overwrote another's, and tests failed on a transaction that wasn't theirs. The name was my mistake: it said what kind of transaction it was, not which test created it.
+
+The fix was to name each data file after the context of the test that created it. The file name includes the transaction type and an environment variable each job gets, `TEST_CONTEXT`, so each job writes to a name of its own:
+
+```
+transaction-data-${type}-${TEST_CONTEXT}.json
+```
+
+The two problems in this section are the same problem from two sides. In the first, a job expected a file that wasn't there; in the second, several jobs found a file someone else wrote. In a sequential run both are hidden, because the fixed order hides them.
+
+That leads to a rule: state that several tests need is created in setup, not in a test that happens to run before them. A test that depends on another test works only as long as the order doesn't change, and the next split will break it. It's the same principle as the setup project in the third article, at the CI level instead of the Playwright level.
+
+And some tests really do need to run in sequence, like a scenario where one step creates something and the next approves it. They got a job of their own with one worker, and an explicit list of those suites in the config. A new suite that needs order goes on the list on purpose, instead of relying on the luck of the run order.
+
+## When the evidence is spread across machines
+
+Splitting into jobs shortens the run, and it scatters the evidence. Each job runs on its own machine, with its own logs, screenshots and report. When a test fails, the first question isn't "what happened" but "where is the evidence".
+
+The original framework built up several layers that answer that question:
+
+- **A consolidated Allure report.** Each job produced its own results, and a final job gathered all of them, screenshots and videos included, into one report for the whole run.
+- **History in a database.** A summary of each run's results, and the API requests and responses the tests sent, were stored in MongoDB, outside GitHub, and stayed available after the run's artifacts were deleted.
+- **A Slack notification** at the end of every run, with a link to the report.
+- **A local CI runner**, a small app I built that ran in the background on my Mac.
+
+I should be honest about what these tools did. None of them exposed a bug the run itself didn't show. The test failed, and that was the signal. What they shortened was the path from "failed" to "here's what actually happened". And of all those layers, the most useful was the local CI runner.
+
+The reason is simple: it answered exactly the problem the split created. When a test failed in CI, the runner pulled every piece of evidence for that failure out of the run, from all the jobs: logs, screenshots, video and the Playwright trace. Instead of opening the artifacts of several jobs separately in GitHub's UI, I had all the evidence in one place on my machine, and it was much easier to see what really happened.
+
+The trace is the most important of those. A screenshot shows the moment the test failed; a trace shows what happened before it: the actions the test performed, the network activity it captured, and snapshots of the DOM around those actions. A failure that happens only in CI is often about timing or concurrency, and you see those in the order of events, not in the last picture.
+
+That order matters. It's easy to build another dashboard and another notification. The question to ask before adding a tool is how much time it saves between the moment the run fails and the moment you understand why.
+
+In Pagewright, much of this comes from the layers already described in this series: a curl log you can copy and run, an API error on one line of JSON, and DynamicPage errors that name the page, or the section and the field. The idea is the same: the failure message should be almost enough on its own, before anyone opens a report.
+
+## Controlled parallelism, not sharding
+
+When people talk about running Playwright in parallel, they usually mean two built-in mechanisms: workers, which run several tests at once on the same machine, and sharding, which splits the whole suite evenly across several machines. Both work best when tests are independent and can run in any order.
+
+In the original framework that wasn't true. Some scenarios couldn't run in parallel with each other, so we didn't run all the tests together in parallel, and we didn't use Playwright's sharding. Playwright's serial mode keeps the tests of one file together, but our ordered scenarios crossed files: one file created a send transaction, and another file approved it. The parallelism was controlled: we decided which tests went into each job, and how many workers each job got. Jobs of independent tests ran with several workers, and jobs of scenarios that need order ran with one.
+
+The price is manual work. Sharding distributes the suite automatically, though it doesn't guarantee every shard takes the same time; controlled parallelism has to be balanced by hand. When an area grows, someone has to notice that its job is getting longer, and split it. That's exactly what happened in stage 3. But in a suite where not every test can run in parallel, it's the approach that works.
+
+## In the next article
+
+**From a company framework to a reusable template:** what went into Pagewright and what stayed out, how to add a second application, and what I learned from writing this series.

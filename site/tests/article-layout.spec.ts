@@ -12,7 +12,7 @@ test.describe('article layout', () => {
 
   test('header shows series badge, meta and tags', async ({ page }) => {
     await expect(page.getByTestId('page-title')).toHaveText('Placeholder article');
-    await expect(page.getByTestId('series-badge')).toHaveText(/Part 5 of 6/);
+    await expect(page.getByTestId('series-badge')).toHaveText(/Part 6 of 6/);
     await expect(page.getByTestId('article-date')).toBeVisible();
     await expect(page.getByTestId('reading-time')).toHaveText(/^\d+ min read$/);
     await expect(page.getByTestId('article-tags').getByTestId('tag-chip')).toHaveCount(2);
@@ -69,9 +69,11 @@ test.describe('article layout', () => {
     await expect(links.first()).toHaveAttribute('aria-current', 'false');
   });
 
-  test('series navigation links to the series and shows the next part', async ({ page }) => {
+  test('series navigation links to the series and shows the previous part', async ({ page }) => {
     const nav = page.getByTestId('series-nav');
-    await expect(nav.getByTestId('series-nav-next')).toHaveAttribute('data-test-status', 'coming-soon');
+    // The fixture is the last part, so there is no next part.
+    await expect(nav.getByTestId('series-nav-next')).toHaveCount(0);
+    await expect(nav.getByTestId('series-nav-prev')).toHaveAttribute('href', /\/articles\/ci-cd-and-observability\/$/);
     await nav.getByTestId('series-nav-index').click();
     await expect(page).toHaveURL(/\/series\/config-driven-framework\/$/);
     await expect(page.locator('[data-test="series-part-row"][data-test-part="2"]')).toHaveAttribute(

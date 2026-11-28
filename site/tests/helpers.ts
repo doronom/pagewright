@@ -55,6 +55,7 @@ export function requiredRoutes(testInfo: TestInfo): string[] {
         'articles/dynamicpage-and-actions/',
         'articles/authentication-and-fixtures/',
         'articles/api-layer-and-test-data/',
+        'articles/ci-cd-and-observability/',
       ]
     : [];
 }

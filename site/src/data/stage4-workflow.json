@@ -1,0 +1,344 @@
+{
+  "title": "The workflow run at 24-25 minutes, as GitHub Actions draws it",
+  "caption": "Stage 4, at 24-25 minutes: one build, one setup, 11 test jobs (14 machines, counting matrix jobs), then the report jobs. The E2E jobs start only after the two API jobs finish, and the send tests are three jobs; in the final workflow the currency job became two. Job names are as written in the workflow file; the number on a job is how many matrix jobs it runs.",
+  "columns": [
+    {
+      "width": 170,
+      "jobs": [
+        {
+          "id": "build",
+          "name": "Build Environment"
+        }
+      ]
+    },
+    {
+      "width": 170,
+      "jobs": [
+        {
+          "id": "setup",
+          "name": "Setup & Provision"
+        }
+      ]
+    },
+    {
+      "width": 220,
+      "jobs": [
+        {
+          "id": "nav",
+          "name": "Navigation Tests",
+          "matrix": 3,
+          "row": 0
+        },
+        {
+          "id": "pp",
+          "name": "Partners Platform Tests",
+          "matrix": 1,
+          "row": 1
+        },
+        {
+          "id": "ar",
+          "name": "Real API Tests",
+          "matrix": 1,
+          "row": 2
+        },
+        {
+          "id": "ao",
+          "name": "Other API Tests",
+          "matrix": 1,
+          "row": 3
+        }
+      ]
+    },
+    {
+      "width": 250,
+      "jobs": [
+        {
+          "id": "su",
+          "name": "E2E Send User Workflow",
+          "matrix": 1,
+          "row": 4
+        },
+        {
+          "id": "scur",
+          "name": "E2E Send Currency Flows",
+          "matrix": 1,
+          "row": 5
+        },
+        {
+          "id": "sr",
+          "name": "E2E Send CRM Operations",
+          "matrix": 1,
+          "row": 6
+        },
+        {
+          "id": "rc",
+          "name": "E2E Receive Transactions",
+          "matrix": 1,
+          "row": 7
+        },
+        {
+          "id": "ho",
+          "name": "E2E Hold Transactions",
+          "matrix": 1,
+          "row": 8
+        },
+        {
+          "id": "ro",
+          "name": "E2E Router Transaction Tests",
+          "matrix": 1,
+          "row": 9
+        },
+        {
+          "id": "fe",
+          "name": "E2E Feature Tests",
+          "matrix": 2,
+          "row": 10
+        }
+      ]
+    },
+    {
+      "width": 270,
+      "jobs": [
+        {
+          "id": "allure",
+          "name": "Consolidate Allure Reports"
+        },
+        {
+          "id": "mongo",
+          "name": "Upload Results to MongoDB Atlas"
+        },
+        {
+          "id": "cleanup",
+          "name": "Cleanup"
+        }
+      ]
+    },
+    {
+      "width": 210,
+      "jobs": [
+        {
+          "id": "report",
+          "name": "Reports & Notifications"
+        }
+      ]
+    }
+  ],
+  "edges": [
+    [
+      "build",
+      "setup"
+    ],
+    [
+      "setup",
+      "nav"
+    ],
+    [
+      "setup",
+      "pp"
+    ],
+    [
+      "setup",
+      "ar"
+    ],
+    [
+      "setup",
+      "ao"
+    ],
+    [
+      "ar",
+      "su"
+    ],
+    [
+      "ao",
+      "su"
+    ],
+    [
+      "ar",
+      "scur"
+    ],
+    [
+      "ao",
+      "scur"
+    ],
+    [
+      "ar",
+      "sr"
+    ],
+    [
+      "ao",
+      "sr"
+    ],
+    [
+      "ar",
+      "rc"
+    ],
+    [
+      "ao",
+      "rc"
+    ],
+    [
+      "ar",
+      "ho"
+    ],
+    [
+      "ao",
+      "ho"
+    ],
+    [
+      "ar",
+      "ro"
+    ],
+    [
+      "ao",
+      "ro"
+    ],
+    [
+      "ar",
+      "fe"
+    ],
+    [
+      "ao",
+      "fe"
+    ],
+    [
+      "nav",
+      "allure"
+    ],
+    [
+      "nav",
+      "mongo"
+    ],
+    [
+      "nav",
+      "cleanup"
+    ],
+    [
+      "pp",
+      "allure"
+    ],
+    [
+      "pp",
+      "mongo"
+    ],
+    [
+      "pp",
+      "cleanup"
+    ],
+    [
+      "ar",
+      "allure"
+    ],
+    [
+      "ar",
+      "mongo"
+    ],
+    [
+      "ar",
+      "cleanup"
+    ],
+    [
+      "ao",
+      "allure"
+    ],
+    [
+      "ao",
+      "mongo"
+    ],
+    [
+      "ao",
+      "cleanup"
+    ],
+    [
+      "su",
+      "allure"
+    ],
+    [
+      "su",
+      "mongo"
+    ],
+    [
+      "su",
+      "cleanup"
+    ],
+    [
+      "scur",
+      "allure"
+    ],
+    [
+      "scur",
+      "mongo"
+    ],
+    [
+      "scur",
+      "cleanup"
+    ],
+    [
+      "sr",
+      "allure"
+    ],
+    [
+      "sr",
+      "mongo"
+    ],
+    [
+      "sr",
+      "cleanup"
+    ],
+    [
+      "rc",
+      "allure"
+    ],
+    [
+      "rc",
+      "mongo"
+    ],
+    [
+      "rc",
+      "cleanup"
+    ],
+    [
+      "ho",
+      "allure"
+    ],
+    [
+      "ho",
+      "mongo"
+    ],
+    [
+      "ho",
+      "cleanup"
+    ],
+    [
+      "ro",
+      "allure"
+    ],
+    [
+      "ro",
+      "mongo"
+    ],
+    [
+      "ro",
+      "cleanup"
+    ],
+    [
+      "fe",
+      "allure"
+    ],
+    [
+      "fe",
+      "mongo"
+    ],
+    [
+      "fe",
+      "cleanup"
+    ],
+    [
+      "allure",
+      "report"
+    ],
+    [
+      "mongo",
+      "report"
+    ]
+  ]
+}

@@ -351,3 +351,123 @@ test.describe('series part 4 walkthrough', () => {
     });
   });
 });
+
+// Series part 5 has one walkthrough with 3 tabs. Only "All parallel" ends in success; the other two end on a plain
+// current node. Some of its steps light several nodes at once with `also`, for jobs that run together.
+test.describe('series part 5 walkthrough', () => {
+  const PART_5 = 'articles/ci-cd-and-observability/';
+  const TABS = [
+    { tab: 'one', steps: 5, node: 'end', status: undefined },
+    { tab: 'columns', steps: 7, node: 'report', status: undefined },
+    { tab: 'parallel', steps: 7, node: 'report', status: 'success' },
+  ] as const;
+
+  function walkthrough(page: Page) {
+    return page.locator('[data-test="flow-walkthrough"][data-test-id="ci-job-flows"]');
+  }
+
+  async function openTab(page: Page, tab: string) {
+    const root = walkthrough(page);
+    await root.locator(`[data-test="flow-tab"][data-flow-tab="${tab}"]`).click();
+    const panel = root.locator(`[data-test="flow-panel"][data-flow-panel="${tab}"]`);
+    await expect(panel).toBeVisible();
+    return panel;
+  }
+
+  /** Goes to step `n` (1-based) and returns the ids of the nodes marked current, in document order. */
+  async function currentNodes(page: Page, tab: string, n: number): Promise<string[]> {
+    const panel = await openTab(page, tab);
+    await panel.getByTestId('flow-step-dot').nth(n - 1).click();
+    await expect(panel.getByTestId('flow-step').nth(n - 1)).toBeVisible();
+    return panel
+      .locator('[data-test="flow-node"].is-current')
+      .evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-node') ?? ''));
+  }
+
+  test('the walkthrough enhances', async ({ page }) => {
+    await page.goto(PART_5);
+    await expect(page.getByTestId('flow-walkthrough')).toHaveCount(1);
+    const root = walkthrough(page);
+    await expect(root.getByTestId('flow-controls').first()).toBeVisible();
+    await expect(root.getByTestId('flow-step').first()).toBeVisible();
+    await expect(root.getByTestId('flow-step').nth(1)).toBeHidden();
+    await expect(root.getByTestId('flow-tab')).toHaveText(['One job', 'Two columns', 'All parallel']);
+  });
+
+  for (const { tab, steps, node, status } of TABS) {
+    test(`"${tab}" reaches its last step${status ? `, which shows ${status}` : ''}`, async ({ page }) => {
+      await page.goto(PART_5);
+      const panel = await openTab(page, tab);
+      await expect(panel.getByTestId('flow-step')).toHaveCount(steps);
+
+      await panel.getByTestId('flow-step-dot').last().click();
+      const last = panel.getByTestId('flow-step').last();
+      await expect(last).toBeVisible();
+      const target = panel.locator(`[data-test="flow-node"][data-node="${node}"]`);
+      if (status) {
+        await expect(last).toHaveAttribute('data-status', status);
+        await expect(target).toHaveClass(new RegExp(`\\bis-${status}\\b`));
+      } else {
+        await expect(last).not.toHaveAttribute('data-status');
+        await expect(target).toHaveClass(/\bis-current\b/);
+      }
+      await expect(panel.getByTestId('flow-next')).toBeDisabled();
+    });
+  }
+
+  test('"Two columns" lights a whole column at once', async ({ page }) => {
+    await page.goto(PART_5);
+    expect(await currentNodes(page, 'columns', 2)).toEqual(['a1', 'a2', 'a3', 'a4']);
+    expect(await currentNodes(page, 'columns', 3)).toEqual(['b1', 'b2', 'b3', 'b4']);
+    // The first column was active in step 2, so it counts as visited in step 3.
+    const panel = walkthrough(page).locator('[data-test="flow-panel"][data-flow-panel="columns"]');
+    for (const id of ['a1', 'a2', 'a3', 'a4']) {
+      await expect(panel.locator(`[data-test="flow-node"][data-node="${id}"]`)).toHaveClass(/\bis-visited\b/);
+    }
+  });
+
+  test('"All parallel" step 3 lights the navigation, api and ui/e2e jobs together', async ({ page }) => {
+    await page.goto(PART_5);
+    expect(await currentNodes(page, 'parallel', 3)).toEqual(['g1', 'g2', 'g3']);
+  });
+
+  test.describe('at 360px', () => {
+    test.use({ viewport: { width: 360, height: 780 } });
+
+    test('"All parallel" step 3 centers the middle of its three job nodes', async ({ page }) => {
+      await page.goto(PART_5);
+      expect(await currentNodes(page, 'parallel', 3)).toEqual(['g1', 'g2', 'g3']);
+      const scroller = walkthrough(page).locator('[data-flow-panel="parallel"] .flow-svg-scroll');
+      const expected = await scroller.evaluate((el) => {
+        const svg = el.querySelector<SVGSVGElement>('.flow-svg')!;
+        const xs = ['g1', 'g2', 'g3'].map((id) =>
+          Number(el.querySelector<SVGGElement>(`[data-node="${id}"]`)!.dataset.x),
+        );
+        const scale = svg.getBoundingClientRect().width / svg.viewBox.baseVal.width;
+        const middle = ((Math.min(...xs) + Math.max(...xs)) / 2) * scale;
+        const max = el.scrollWidth - el.clientWidth;
+        return { left: Math.min(max, Math.max(0, middle - el.clientWidth / 2)), scrolls: max > 0 };
+      });
+      expect(expected.scrolls, 'the diagram should scroll at 360px').toBe(true);
+      await expect
+        .poll(() => scroller.evaluate((el) => el.scrollLeft))
+        .toBeGreaterThanOrEqual(expected.left - 3);
+      expect(await scroller.evaluate((el) => el.scrollLeft)).toBeLessThanOrEqual(expected.left + 3);
+    });
+
+    test('nothing overflows on any tab', async ({ page }) => {
+      await page.goto(PART_5);
+      const overflows = () =>
+        page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
+      expect(await overflows()).toBe(false);
+      for (const { tab } of TABS) {
+        const panel = await openTab(page, tab);
+        await panel.getByTestId('flow-step-dot').last().click();
+        await expect(panel.getByTestId('flow-step').last()).toBeVisible();
+        expect(await overflows(), `${tab} makes the page scroll sideways`).toBe(false);
+        const panelOverflow = await panel.evaluate((el) => el.scrollWidth - el.clientWidth);
+        expect(panelOverflow, `${tab} panel overflows by ${panelOverflow}px`).toBeLessThanOrEqual(0);
+      }
+    });
+  });
+});

@@ -1,0 +1,413 @@
+{
+  "id": "ci-job-flows",
+  "title": "The shape of the run",
+  "intro": "Three stages of the same suite. Job names are generic and the number of jobs is approximate. Press Play, or step through manually (arrow keys work too).",
+  "flows": [
+    {
+      "id": "one",
+      "label": "One job",
+      "summary": "40-45 tests in a single job, one after another: 50 minutes.",
+      "height": 340,
+      "nodes": [
+        {
+          "id": "push",
+          "label": "push",
+          "sub": "starts the run",
+          "x": 90,
+          "y": 60
+        },
+        {
+          "id": "job",
+          "label": "test job",
+          "sub": "one machine",
+          "x": 260,
+          "y": 60
+        },
+        {
+          "id": "nav",
+          "label": "navigation tests",
+          "sub": "the longest",
+          "x": 260,
+          "y": 160
+        },
+        {
+          "id": "rest",
+          "label": "everything else",
+          "sub": "one by one",
+          "x": 260,
+          "y": 260
+        },
+        {
+          "id": "end",
+          "label": "run ends",
+          "sub": "after 50 minutes",
+          "x": 430,
+          "y": 260
+        }
+      ],
+      "edges": [
+        [
+          "push",
+          "job"
+        ],
+        [
+          "job",
+          "nav"
+        ],
+        [
+          "nav",
+          "rest"
+        ],
+        [
+          "rest",
+          "end"
+        ]
+      ],
+      "steps": [
+        {
+          "node": "push",
+          "title": "A push starts the run",
+          "text": "One workflow, one job, on one machine."
+        },
+        {
+          "node": "job",
+          "title": "Every test in the same job",
+          "text": "40 to 45 tests run one after another, in a fixed order."
+        },
+        {
+          "node": "nav",
+          "title": "Navigation tests first",
+          "text": "They walk through every screen of a whole application, and they're the longest tests in the suite."
+        },
+        {
+          "node": "rest",
+          "title": "Then everything else",
+          "text": "Each test waits for the one before it to finish."
+        },
+        {
+          "node": "end",
+          "title": "50 minutes",
+          "text": "The run time is the sum of every test. Adding a test adds its full length to the run."
+        }
+      ]
+    },
+    {
+      "id": "columns",
+      "label": "Two columns",
+      "summary": "Setup, two columns of jobs with the second waiting for the first, then the report jobs: about 40 minutes.",
+      "height": 440,
+      "nodes": [
+        {
+          "id": "setup",
+          "label": "setup",
+          "sub": "build and provision",
+          "x": 90,
+          "y": 170
+        },
+        {
+          "id": "a1",
+          "label": "api job 1",
+          "sub": "column 1",
+          "x": 260,
+          "y": 50
+        },
+        {
+          "id": "a2",
+          "label": "api job 2",
+          "sub": "column 1",
+          "x": 260,
+          "y": 130
+        },
+        {
+          "id": "a3",
+          "label": "navigation job 1",
+          "sub": "column 1",
+          "x": 260,
+          "y": 210
+        },
+        {
+          "id": "a4",
+          "label": "navigation job 2",
+          "sub": "column 1",
+          "x": 260,
+          "y": 290
+        },
+        {
+          "id": "b1",
+          "label": "e2e job 1",
+          "sub": "column 2",
+          "x": 430,
+          "y": 50
+        },
+        {
+          "id": "b2",
+          "label": "e2e job 2",
+          "sub": "column 2",
+          "x": 430,
+          "y": 130
+        },
+        {
+          "id": "b3",
+          "label": "e2e job 3",
+          "sub": "column 2",
+          "x": 430,
+          "y": 210
+        },
+        {
+          "id": "b4",
+          "label": "e2e job 4",
+          "sub": "column 2",
+          "x": 430,
+          "y": 290
+        },
+        {
+          "id": "collect",
+          "label": "collect results",
+          "sub": "Allure and database",
+          "x": 430,
+          "y": 390
+        },
+        {
+          "id": "report",
+          "label": "report",
+          "sub": "and Slack",
+          "x": 260,
+          "y": 390
+        }
+      ],
+      "edges": [
+        [
+          "setup",
+          "a1"
+        ],
+        [
+          "setup",
+          "a2"
+        ],
+        [
+          "setup",
+          "a3"
+        ],
+        [
+          "setup",
+          "a4"
+        ],
+        [
+          "a1",
+          "b1"
+        ],
+        [
+          "a2",
+          "b2"
+        ],
+        [
+          "a3",
+          "b3"
+        ],
+        [
+          "a4",
+          "b4"
+        ],
+        [
+          "b4",
+          "collect"
+        ],
+        [
+          "collect",
+          "report"
+        ]
+      ],
+      "steps": [
+        {
+          "node": "setup",
+          "title": "Setup runs first",
+          "text": "It prepares the environment and the signed-in sessions for every job after it."
+        },
+        {
+          "node": "a1",
+          "title": "The first column starts",
+          "text": "API and navigation jobs run in parallel, each on its own machine.",
+          "also": [
+            "a2",
+            "a3",
+            "a4"
+          ]
+        },
+        {
+          "node": "b1",
+          "title": "The second column waits",
+          "text": "The E2E jobs have needs on the first column, so none of them starts until all of it finishes.",
+          "also": [
+            "b2",
+            "b3",
+            "b4"
+          ]
+        },
+        {
+          "node": "b2",
+          "title": "Why they wait",
+          "text": "An API test and an E2E test that created two send transactions at the same time made the server fail. Until that bug was fixed, keeping them apart in time was the only way to a green run.",
+          "also": [
+            "b1",
+            "b3",
+            "b4"
+          ]
+        },
+        {
+          "node": "b4",
+          "title": "Two lengths, added up",
+          "text": "The tests take the longest job in column 1, here navigation, plus the longest job in column 2.",
+          "also": [
+            "a3"
+          ]
+        },
+        {
+          "node": "collect",
+          "title": "Then the results are gathered",
+          "text": "Only after every test job ends does a job collect all the Allure results into one report and store them in the database."
+        },
+        {
+          "node": "report",
+          "title": "And the notification goes out",
+          "text": "A last job builds the summary and sends it to Slack. All of it together: about 40 minutes at around 140 tests."
+        }
+      ]
+    },
+    {
+      "id": "parallel",
+      "label": "All parallel",
+      "summary": "Build once, set up once, run every test job at once, then report: 16-18 minutes with 220+ tests.",
+      "height": 460,
+      "nodes": [
+        {
+          "id": "build",
+          "label": "build environment",
+          "sub": "once, into the cache",
+          "x": 260,
+          "y": 40
+        },
+        {
+          "id": "setup",
+          "label": "setup",
+          "sub": "users and sessions",
+          "x": 260,
+          "y": 125
+        },
+        {
+          "id": "g1",
+          "label": "navigation jobs",
+          "sub": "in parallel",
+          "x": 90,
+          "y": 225
+        },
+        {
+          "id": "g2",
+          "label": "api jobs",
+          "sub": "in parallel",
+          "x": 260,
+          "y": 225
+        },
+        {
+          "id": "g3",
+          "label": "ui and e2e jobs",
+          "sub": "in parallel",
+          "x": 430,
+          "y": 225
+        },
+        {
+          "id": "collect",
+          "label": "collect results",
+          "sub": "Allure and database",
+          "x": 260,
+          "y": 325
+        },
+        {
+          "id": "report",
+          "label": "report",
+          "sub": "and Slack",
+          "x": 260,
+          "y": 410
+        }
+      ],
+      "edges": [
+        [
+          "build",
+          "setup"
+        ],
+        [
+          "setup",
+          "g1"
+        ],
+        [
+          "setup",
+          "g2"
+        ],
+        [
+          "setup",
+          "g3"
+        ],
+        [
+          "g1",
+          "collect"
+        ],
+        [
+          "g2",
+          "collect"
+        ],
+        [
+          "g3",
+          "collect"
+        ],
+        [
+          "collect",
+          "report"
+        ]
+      ],
+      "steps": [
+        {
+          "node": "build",
+          "title": "The environment is built once",
+          "text": "One job installs everything and saves it to the cache. Every job after it restores the same ready setup instead of installing its own."
+        },
+        {
+          "node": "setup",
+          "title": "Setup prepares the users once",
+          "text": "It signs in and creates the user with every permission the tests need, so no test has to create its own and no job waits for another."
+        },
+        {
+          "node": "g2",
+          "title": "Every test job starts together",
+          "text": "14 test jobs start at the same time, on 26 machines counting matrix jobs, each needing only the build and the setup.",
+          "also": [
+            "g1",
+            "g3"
+          ]
+        },
+        {
+          "node": "g3",
+          "title": "The E2E jobs no longer wait",
+          "text": "The server bug was fixed, so the E2E jobs start together with the API jobs.",
+          "also": [
+            "g2"
+          ]
+        },
+        {
+          "node": "g3",
+          "title": "Long areas were split",
+          "text": "The longest areas were split into more jobs. The send tests, for example, went from one job to four, so no single area sets the pace."
+        },
+        {
+          "node": "collect",
+          "title": "Results are gathered once",
+          "text": "When the last test job ends, its results join the others in one Allure report and in the database."
+        },
+        {
+          "node": "report",
+          "title": "Report and Slack",
+          "text": "The summary goes out with a link to the report. The longest test job set the pace: 16 to 18 minutes for the whole run, even with more than 220 tests.",
+          "status": "success"
+        }
+      ]
+    }
+  ]
+}

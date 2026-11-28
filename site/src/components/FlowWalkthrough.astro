@@ -14,7 +14,7 @@
  */
 import { Code } from 'astro:components';
 import type { ComponentProps } from 'astro/types';
-import { validateFlowSources } from '../lib/flows';
+import { validateFlowNodes, validateFlowSources } from '../lib/flows';
 
 type CodeLang = ComponentProps<typeof Code>['lang'];
 
@@ -28,6 +28,8 @@ interface FlowNode {
 
 interface FlowStep {
   node: string;
+  // Other nodes that are active in the same step, for jobs that run together.
+  also?: string[];
   title: string;
   where?: string;
   text: string;
@@ -63,20 +65,7 @@ const VIEW_WIDTH = 520;
 const NODE_WIDTH = 150;
 const NODE_HEIGHT = 44;
 
-for (const flow of data.flows) {
-  const ids = new Set(flow.nodes.map((n) => n.id));
-  for (const [from, to] of flow.edges) {
-    if (!ids.has(from) || !ids.has(to)) {
-      throw new Error(`FlowWalkthrough "${data.id}/${flow.id}": edge ${from} -> ${to} references an unknown node`);
-    }
-  }
-  for (const [i, step] of flow.steps.entries()) {
-    if (!ids.has(step.node)) {
-      throw new Error(`FlowWalkthrough "${data.id}/${flow.id}": step ${i + 1} references unknown node "${step.node}"`);
-    }
-  }
-}
-
+validateFlowNodes(data.id, data.flows);
 validateFlowSources(data.id, data.flows);
 
 const nodeById = (flow: Flow, id: string): FlowNode => flow.nodes.find((n) => n.id === id) as FlowNode;
@@ -191,6 +180,7 @@ const panelId = (flow: Flow) => `${data.id}-panel-${flow.id}`;
                     class="flow-step"
                     data-step={j}
                     data-node={step.node}
+                    data-also={step.also?.join(' ')}
                     data-status={step.status}
                     data-test="flow-step"
                   >
@@ -653,12 +643,14 @@ const panelId = (flow: Flow) => `${data.id}-panel-${flow.id}`;
 
     function render(): void {
       const current = steps[index];
-      const visited = new Set(steps.slice(0, index).map((s) => s.dataset.node));
+      const activeIds = (s: HTMLElement): string[] => [s.dataset.node ?? '', ...(s.dataset.also ?? '').split(' ').filter(Boolean)];
+      const active = new Set(activeIds(current));
+      const visited = new Set(steps.slice(0, index).flatMap(activeIds));
 
       steps.forEach((step, i) => step.classList.toggle('is-active', i === index));
 
       nodes.forEach((node, id) => {
-        const isCurrent = id === current.dataset.node;
+        const isCurrent = active.has(id);
         node.classList.toggle('is-current', isCurrent && !current.dataset.status);
         node.classList.toggle('is-success', isCurrent && current.dataset.status === 'success');
         node.classList.toggle('is-failure', isCurrent && current.dataset.status === 'failure');
@@ -670,7 +662,12 @@ const panelId = (flow: Flow) => `${data.id}-panel-${flow.id}`;
         const x = Number(target.dataset.x);
         const y = Number(target.dataset.y) - NODE_HALF_HEIGHT;
         dot.style.transform = `translate(${x}px, ${y}px)`;
-        keepInView(x);
+        // With `also`, center the whole group of active nodes; the dot still sits on `node`.
+        const xs = [...active].flatMap((id) => {
+          const node = nodes.get(id);
+          return node ? [Number(node.dataset.x)] : [];
+        });
+        keepInView(current.dataset.also ? (Math.min(...xs) + Math.max(...xs)) / 2 : x);
       }
 
       dotBtns.forEach((btn, i) => {
