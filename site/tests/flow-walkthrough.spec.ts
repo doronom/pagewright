@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 
-// Runs against the drafts-included build (dist-drafts): the article is still a draft.
+// Runs against the drafts-included build (dist-drafts), like the other article component tests.
 const ARTICLE = 'articles/why-config-driven/';
 const PLAY_INTERVAL_MS = 2800;
 const UI_STEPS = 10;

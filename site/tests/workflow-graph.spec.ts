@@ -1,7 +1,7 @@
 import { test, expect, type Locator, type Page } from '@playwright/test';
 
 // Series part 5 has two static WorkflowGraph figures: the stage 4 run first, the final workflow second.
-// Runs against the drafts-included build (dist-drafts): the article is still a draft.
+// Runs against the drafts-included build (dist-drafts), like the other article component tests.
 const PART_5 = 'articles/ci-cd-and-observability/';
 const GRAPHS = [
   { name: 'stage 4', index: 0, jobs: 17, edges: 54 },
