@@ -3,7 +3,7 @@ import { contrastRatio, distDir } from './helpers';
 
 // WCAG AA for normal text is 4.5:1. Checks the token values the built CSS actually ships, then the
 // rendered text of every flow walkthrough on the page. Runs in both projects: the production build
-// checks the home page, the drafts build checks series parts 1 to 5, which have the walkthroughs and the workflow graphs.
+// checks the home page, the drafts build checks series parts 1 to 6, which have the walkthroughs, the workflow graphs and the part 6 diagram.
 const AA = 4.5;
 const FOREGROUNDS = ['--text', '--text-muted', '--text-faint', '--primary'];
 const BACKGROUNDS = ['--bg', '--surface-lowest', '--surface-low', '--surface'];
@@ -17,6 +17,7 @@ function routes(testInfo: TestInfo): string[] {
         'articles/authentication-and-fixtures/',
         'articles/api-layer-and-test-data/',
         'articles/ci-cd-and-observability/',
+        'articles/from-company-framework-to-template/',
       ]
     : [''];
 }
@@ -60,8 +61,12 @@ interface TextSample {
  * (translucent and color-mix() backgrounds composited on a canvas). SVG labels sit on their node's rect.
  * Code blocks are left out: their colors are the Shiki tokens. Disabled buttons are exempt in WCAG.
  */
-async function walkthroughText(page: Page, rootSelector = '[data-test="flow-walkthrough"]'): Promise<TextSample[]> {
-  return page.evaluate(async (rootSelector) => {
+async function walkthroughText(
+  page: Page,
+  rootSelector = '[data-test="flow-walkthrough"]',
+  svgBackground: 'parent-rect' | 'covering-rect' = 'parent-rect',
+): Promise<TextSample[]> {
+  return page.evaluate(async ({ rootSelector, svgBackground }) => {
     // Read the settled colors, not a frame in the middle of a theme or step transition. With two
     // walkthroughs on a page, one can still be animating while the other is being stepped.
     const transitions = document.getAnimations().filter((animation) => animation instanceof CSSTransition);
@@ -108,7 +113,20 @@ async function walkthroughText(page: Page, rootSelector = '[data-test="flow-walk
         if (style.visibility === 'hidden') continue;
         const label = `${el.tagName.toLowerCase()} "${text.textContent.trim().slice(0, 40)}"`;
         if (el instanceof SVGTextElement) {
-          const rect = el.parentElement?.querySelector('rect');
+          // 'covering-rect': the last rect in the SVG (the one painted on top) that contains the label's center.
+          const rect =
+            svgBackground === 'parent-rect'
+              ? el.parentElement?.querySelector('rect')
+              : (() => {
+                  const box = el.getBBox();
+                  const cx = box.x + box.width / 2;
+                  const cy = box.y + box.height / 2;
+                  const rects = Array.from(el.ownerSVGElement?.querySelectorAll('rect') ?? []).filter((r) => {
+                    const b = r.getBBox();
+                    return cx >= b.x && cx <= b.x + b.width && cy >= b.y && cy <= b.y + b.height;
+                  });
+                  return rects[rects.length - 1];
+                })();
           const surface = backgroundOf(el);
           samples.push({
             label,
@@ -121,7 +139,7 @@ async function walkthroughText(page: Page, rootSelector = '[data-test="flow-walk
       }
     }
     return samples;
-  }, rootSelector);
+  }, { rootSelector, svgBackground });
 }
 
 test('flow walkthrough text meets WCAG AA in both themes', async ({ page }, testInfo) => {
@@ -188,6 +206,35 @@ test('workflow graph text meets WCAG AA in both themes', async ({ page }, testIn
   });
   if (distDir(testInfo) === 'dist-drafts') expect(graphs).toBe(2);
   if (graphs) expect(rows.length).toBeGreaterThan(0);
+  expect(failures, failures.join('\n')).toEqual([]);
+});
+
+// Series part 6 has a static before/after diagram. Its labels sit on boxes or straight on the scroll container.
+test('template split diagram text meets WCAG AA in both themes', async ({ page }, testInfo) => {
+  const rows: string[] = [];
+  const failures: string[] = [];
+  let diagrams = 0;
+  for (const path of routes(testInfo)) {
+    await page.goto(path);
+    const count = await page.getByTestId('template-split-diagram').count();
+    diagrams += count;
+    if (!count) continue;
+    for (const theme of THEMES) {
+      await page.evaluate((t) => document.documentElement.setAttribute('data-theme', t), theme);
+      for (const s of await walkthroughText(page, '[data-test="template-split-diagram"]', 'covering-rect')) {
+        const ratio = contrastRatio(s.fg, s.bg);
+        const line = `${theme.padEnd(5)} ${s.fg} on ${s.bg} ${ratio.toFixed(2)}:1  ${s.label}`;
+        rows.push(line);
+        if (ratio < AA) failures.push(line);
+      }
+    }
+  }
+  await test.info().attach('template-split-diagram-contrast.txt', {
+    body: rows.join('\n') || 'no diagram',
+    contentType: 'text/plain',
+  });
+  if (distDir(testInfo) === 'dist-drafts') expect(diagrams).toBe(1);
+  if (diagrams) expect(rows.length).toBeGreaterThan(0);
   expect(failures, failures.join('\n')).toEqual([]);
 });
 

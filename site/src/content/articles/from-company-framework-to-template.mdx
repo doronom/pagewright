@@ -1,0 +1,141 @@
+---
+title: From a company framework to a reusable template
+description: What carried over from a two-and-a-half-year company framework into Pagewright, what stayed behind on purpose, how to take the ideas without the code, and what I'd do differently.
+date: 2026-12-08
+series: config-driven-framework
+seriesPart: 6
+tags: [playwright, architecture, test-automation, ci-cd]
+featured: false
+draft: false
+---
+
+import TemplateSplitDiagram from '../../components/TemplateSplitDiagram.astro';
+
+## 560 files, and a template of 55
+
+The original framework was built over about two and a half years inside one company. It tested three applications, grew to about 560 files, and ran every night in CI on three environments: dev, staging and production. When the time came to take something forward, it was clear I wasn't taking the code. The code belonged to the company. What was mine were the ideas, and the lessons I learned along the way.
+
+That became Pagewright: a template of about 55 files, written from scratch rather than copied. Every example in this series came from it. This last article is about that move: what carried over, what stayed behind on purpose, and what I'd do differently if I started today.
+
+## What carried over
+
+The test was simple: what was still right after two and a half years, three applications and hundreds of tests? Everything that passed it went into the template, and each one got an article in this series:
+
+- **Pages as data.** Each page is a configuration of sections and fields, and DynamicPage runs it. Locators live only there, not in tests. (Parts [1](../why-config-driven/) and [2](../dynamicpage-and-actions/))
+- **Actions by type.** Each field declares its type, and the engine picks the action. A new action is registered once and works on every page. ([Part 2](../dynamicpage-and-actions/))
+- **Signing in once.** A setup project signs in and saves the session state, and every other test starts with that state. Each application brings its own way of signing in. ([Part 3](../authentication-and-fixtures/))
+- **One API layer.** A curl log for every request, masked secrets, retries only when it's safe to repeat the request, and error checks without try/catch. ([Part 4](../api-layer-and-test-data/))
+- **Data from factories.** Each test builds its own data and overrides only what matters to it. ([Part 4](../api-layer-and-test-data/))
+
+A few rules came along that never got an article of their own, because I learned them the hard way. Some are enforced by lint: in test code, a direct call to `page.locator` doesn't pass the check, so locators stay in the page configs. Others are about waiting, and they're the subject of the last section.
+
+## What stayed behind, on purpose
+
+Most of the 560 files didn't carry over, and mostly not because they were bad. They solved one company's problem, and a template that brings them along makes every new user understand a problem they don't have.
+
+- **Business logic.** The helpers that ran a transaction from start to finish were most of the code, and none of them is relevant to another application.
+- **The history database, Slack notifications and the local CI runner.** In [part 5](../ci-cd-and-observability/) they were what shortened the path from "failed" to "here's what happened". But each needs its own infrastructure, and the template has to work without them. Playwright's report and the run's artifacts are enough to start with.
+- **The workflow with 14 jobs.** The split into jobs was set by the dependencies of that specific suite. The template has one workflow that takes an application and an environment, and the split will be decided when there's something to split.
+- **The git history.** The template started from an empty `git init`, and before the first commit a search confirmed that no company-specific names, systems or business terms came along.
+
+And the last thing that stayed behind was the code itself.
+
+## Taking the ideas without the code
+
+No file moved from the original framework to the template. The process was built so that copying by accident wasn't possible:
+
+1. **The original stays read-only.** The template was built in a separate folder, next to the framework and not inside it. The original framework was only a reference, and at the end I checked that its `git status` hadn't changed.
+2. **A closed list of reference files.** About 15 files out of 560: the page engine, the types, the actions, the API client, the factory and the workflow. For each of them the question was what it does, not how it's written.
+3. **Rewriting from the idea.** Each layer was written from scratch against its contract, without the names, the assumptions and the workarounds of the original. That's also how DynamicPage ended up taking one object that describes the application, instead of functions that look up a configuration.
+4. **A check for company-specific material.** Before the first commit, a grep ran for the company's names, systems and business terms. It was an acceptance condition, like a test that has to pass. Env files, sessions and git history didn't come along at all.
+5. **A public application as proof.** A template without passing tests is only a promise. The first version ran against two demo sites, one for UI and one for API. Later I moved to Toolshop, one public application with both a UI and an API, where the same user signs in in the browser and calls the API. Only that way could the authentication path from [part 3](../authentication-and-fixtures/) and the API layer from [part 4](../api-layer-and-test-data/) be shown working together.
+
+A side effect was that the template came out cleaner than the original. When you rewrite from the idea, there's no reason to recreate workarounds that were added because of history that no longer matters.
+
+## A new application is a new folder
+
+Every decision in the template serves one rule: a new application doesn't touch `core/`. It gets a folder of its own under `clients/`, and everything specific to it lives there:
+
+1. `npm run new-client <name>` creates the folder with a skeleton that passes typecheck.
+2. `client.ts` implements `ClientDefinition`: addresses for each environment, the list of pages, the way to sign in, and extra actions if there are any.
+3. Page configurations, an auth strategy, an API client and factories.
+4. `fixtures.ts` extends the core fixtures with the application's typed client, and the tests import from it.
+5. `CLIENT=<name>` picks the application at run time, and the same workflow runs it in CI.
+
+Everything the core needs to know about an application goes through one interface. These are its core fields:
+
+```ts
+export interface ClientDefinition {
+  name: string;
+  baseUrl: (env: string) => string;
+  apiBaseUrl?: (env: string) => string;
+  pages: Record<string, (page: Page) => PageConfig>;
+  auth?: AuthStrategy;
+  actions?: Record<string, ActionFunction>;
+  // ...
+}
+```
+
+Each field answers a question the core asks: where to go, which pages exist, how to sign in, and which extra actions the application has. An optional field is a capability not every application needs: an application without an API simply doesn't fill in `apiBaseUrl`.
+
+In the original framework the three applications lived in the same code, and the line between them was drawn in many places. Reading the session, for example, went through six files to find the right one. In the template the question "which application?" is answered once, in one place, and the core gets one object that describes it.
+
+<TemplateSplitDiagram />
+
+On the left, the shared code knows all three applications, and they touch each other through it. On the right, the core knows only the contract, and each application lives in a folder of its own.
+
+## The patterns that were there all along
+
+The name of a design pattern barely appeared in the previous five articles, but the patterns were there. I didn't choose any of them up front. What I wanted was clean, clear, structured code, and they showed up because that's what the problem called for. I gave them their names in hindsight:
+
+| Pattern | Where in the code | What it solves | Part |
+| --- | --- | --- | --- |
+| Strategy | `AuthStrategy` | Each application brings its own sign-in, and the core doesn't know the details | [3](../authentication-and-fixtures/) |
+| Command / Registry | The action map in `executeSection` | A field says what to do, and the engine finds the action by name | [2](../dynamicpage-and-actions/) |
+| Facade | `DynamicPage` | One interface of page, section and field on top of Playwright | [1](../why-config-driven/), [2](../dynamicpage-and-actions/) |
+| Dependency Injection | Playwright fixtures | A test receives what it needs instead of building it | [3](../authentication-and-fixtures/) |
+| Interceptors / shared base client | `BaseApiClient` | Logging, masking and retry are defined once, and every client inherits them | [4](../api-layer-and-test-data/) |
+| Factory | `BaseFactory` | Default valid data, with overrides for what matters to the test | [4](../api-layer-and-test-data/) |
+
+## What I'd do differently: green locally, stuck in CI
+
+When I wrote the first tests, they worked well on my machine. I didn't think about what would happen to them in CI, on a slower machine, with more tests running in parallel against the same environment. And there they got stuck, not every time, and with no reason you could see in the error.
+
+I assume a lot of people fall at this point. The first fix everyone reaches for is a fixed wait, a few seconds of quiet before the next step. I fell for it too at the start. A fixed wait is too long in most runs and too short in the slowest one, so it makes the suite longer and still fails.
+
+The fix changed in stages:
+
+1. **Fixed waits.** They work until the machine is slower than you guessed.
+2. **Waiting for elements and for the page to load.** Better, but not enough. An element that appears on the screen doesn't mean the action behind it finished, and a page that looks loaded doesn't mean the data arrived.
+3. **Validation from both sides.** Wait for the server's response, with the wait registered before the action that triggers it, and then check that the UI reached the right state, with an assertion that waits rather than a snapshot of one moment.
+4. **An explicit time limit.** Even full validation sometimes wasn't enough. You have to decide how long it's reasonable to wait in each environment, and give CI more than local runs.
+
+```ts
+const timeout = process.env.CI ? 30_000 : 10_000;
+const responsePromise = page.waitForResponse(
+  (response) =>
+    response.url().includes('/api/orders') && response.request().method() === 'POST',
+  { timeout },
+);
+
+await submit.click();
+
+const response = await responsePromise;
+expect(response.ok(), `POST /api/orders returned ${response.status()}`).toBeTruthy();
+
+await expect(status).toHaveText('Paid', { timeout });
+```
+
+The wait catches the response whatever its status, and the next line checks it. A server that answers with an error fails the test with that status, not with a timeout.
+
+In the CI screenshots I saw the loading spinner turning for a long time. The screenshot alone couldn't tell me whether the server hadn't answered or the UI was slow on a busy machine. That's why the validation checks both sides: if the response doesn't arrive, the problem is somewhere in the request path. If it arrives but the UI doesn't reach the right state, the problem is likely in the client-side handling or the UI update.
+
+If I started over, I'd assume from the first test that the application will run slower in CI than on my machine, and build every wait to hold up under that. What works locally is only the starting point.
+
+In Pagewright, part of this is already built into the actions. They rely on locators that wait until the element is visible and enabled, and `fill` confirms the value actually landed. Whoever writes a new test gets those waits without writing them, and what's left to decide is only which server response to wait for.
+
+## The end of the series
+
+Six articles went through the same idea from several directions: separate what changes from what stays. Pages change; the engine that runs them stays. Applications change; the core stays. Companies change, and the ideas go with you.
+
+[Pagewright is open on GitHub](https://github.com/doronom/pagewright), with tests that run against a public demo site. You can read the code alongside the articles, run it, and add an application of your own.

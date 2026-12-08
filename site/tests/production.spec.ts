@@ -10,11 +10,14 @@ test('production build contains no draft pages', async ({ request }) => {
     'articles/authentication-and-fixtures/',
     'articles/ci-cd-and-observability/',
     'articles/dynamicpage-and-actions/',
+    'articles/from-company-framework-to-template/',
     'articles/why-config-driven/',
   ]);
-  expect((await request.get('articles/placeholder-article/')).status()).toBe(404);
-  const rss = await (await request.get('rss.xml')).text();
-  expect(rss).not.toContain('placeholder-article');
+  // Every part of the series is published now, so no article page may carry the Draft badge.
+  for (const route of articleRoutes.filter((r) => r !== 'articles/')) {
+    const html = await (await request.get(route)).text();
+    expect(html, `${route} shows the Draft badge`).not.toContain('data-test="draft-badge"');
+  }
 });
 
 test('test numbers render only together (badge, telemetry, footer line)', async ({ page }) => {
@@ -103,9 +106,28 @@ test('series part 5 is published, in the feed, and follows part 4', async ({ pag
   await expect(page.getByTestId('series-badge')).toHaveText(/Part 5 of 6/);
   await expect(page.getByTestId('draft-badge')).toHaveCount(0);
   await expect(page.getByTestId('series-nav-prev')).toHaveAttribute('href', /\/articles\/api-layer-and-test-data\/$/);
-  // Part 6 is still a draft, so the next part is "coming soon", not a link.
-  const next = page.getByTestId('series-nav-next');
-  await expect(next).toHaveAttribute('data-test-status', 'coming-soon');
-  await expect(next.locator('a')).toHaveCount(0);
-  expect(await next.evaluate((el) => el.tagName)).not.toBe('A');
+});
+
+test('series part 6 is published, in the feed, and follows part 5', async ({ page, request }) => {
+  const PART_6 = 'articles/from-company-framework-to-template/';
+  expect((await request.get(PART_6)).status()).toBe(200);
+  expect(sitemapPaths('dist')).toContain(PART_6);
+  const rss = await (await request.get('rss.xml')).text();
+  expect(rss).toContain(PART_6);
+
+  await page.goto('series/config-driven-framework/');
+  await expect(page.locator('[data-test="series-part-row"][data-test-part="6"]')).toHaveAttribute(
+    'data-test-status',
+    'published',
+  );
+
+  await page.goto('articles/ci-cd-and-observability/');
+  await page.getByTestId('series-nav-next').click();
+  await expect(page).toHaveURL(/\/articles\/from-company-framework-to-template\/$/);
+  await expect(page.getByTestId('page-title')).toHaveText('From a company framework to a reusable template');
+  await expect(page.getByTestId('series-badge')).toHaveText(/Part 6 of 6/);
+  await expect(page.getByTestId('draft-badge')).toHaveCount(0);
+  await expect(page.getByTestId('series-nav-prev')).toHaveAttribute('href', /\/articles\/ci-cd-and-observability\/$/);
+  // Part 6 is the last part, so there is no next part.
+  await expect(page.getByTestId('series-nav-next')).toHaveCount(0);
 });

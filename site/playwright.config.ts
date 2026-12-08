@@ -21,7 +21,7 @@ export default defineConfig({
   projects: [
     {
       name: 'site',
-      testIgnore: ['article-layout.spec.ts', 'flow-walkthrough.spec.ts', 'workflow-graph.spec.ts'],
+      testIgnore: ['article-layout.spec.ts', 'flow-walkthrough.spec.ts', 'workflow-graph.spec.ts', 'template-split-diagram.spec.ts'],
       use: { ...devices['Desktop Chrome'], baseURL: `http://127.0.0.1:${PORT}${base}/` },
       metadata: { distDir: 'dist' },
     },
@@ -31,6 +31,7 @@ export default defineConfig({
         'article-layout.spec.ts',
         'flow-walkthrough.spec.ts',
         'workflow-graph.spec.ts',
+        'template-split-diagram.spec.ts',
         'routes.spec.ts',
         'links.spec.ts',
         'mobile.spec.ts',

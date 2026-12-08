@@ -1,0 +1,121 @@
+---
+/**
+ * TemplateSplitDiagram: a static before/after diagram for series part 6.
+ * Left: the original framework, where shared code knows all three apps.
+ * Right: Pagewright, where core/ knows only ClientDefinition and each app
+ * lives in its own folder. Drawn as SVG at build time, no JavaScript.
+ */
+---
+
+<figure class="tsd" data-test="template-split-diagram">
+  <div class="tsd-scroll" tabindex="0" role="region" aria-label="Diagram: the original framework compared with Pagewright">
+    <svg viewBox="0 0 760 352" role="img" aria-labelledby="tsd-title" class="tsd-svg">
+      <title id="tsd-title">A new application touches only its own folder</title>
+      <text x="24" y="30" class="tsd-title">A new application touches only its own folder</text>
+
+      <g class="tsd-panel">
+        <rect x="24" y="56" width="328" height="272" rx="8" class="tsd-box" />
+        <text x="40" y="82" class="tsd-name">Original framework</text>
+        <text x="336" y="82" text-anchor="end" class="tsd-quiet">about 560 files</text>
+        <rect x="40" y="100" width="296" height="64" rx="8" class="tsd-box" />
+        <text x="188" y="126" text-anchor="middle" class="tsd-name">Shared code</text>
+        <text x="188" y="146" text-anchor="middle" class="tsd-quiet">engine, business flows, sessions</text>
+        <g class="tsd-line">
+          <line x1="84" y1="216" x2="84" y2="164" />
+          <line x1="188" y1="216" x2="188" y2="164" />
+          <line x1="292" y1="216" x2="292" y2="164" />
+          <line x1="84" y1="216" x2="188" y2="164" class="tsd-dashed" />
+          <line x1="292" y1="216" x2="188" y2="164" class="tsd-dashed" />
+        </g>
+        <rect x="40" y="216" width="88" height="44" rx="8" class="tsd-box" />
+        <rect x="144" y="216" width="88" height="44" rx="8" class="tsd-box" />
+        <rect x="248" y="216" width="88" height="44" rx="8" class="tsd-box" />
+        <text x="84" y="242" text-anchor="middle" class="tsd-text">App 1</text>
+        <text x="188" y="242" text-anchor="middle" class="tsd-text">App 2</text>
+        <text x="292" y="242" text-anchor="middle" class="tsd-text">App 3</text>
+        <text x="188" y="298" text-anchor="middle" class="tsd-quiet">Which app? Decided in many places</text>
+      </g>
+
+      <g class="tsd-panel">
+        <rect x="408" y="56" width="328" height="272" rx="8" class="tsd-box" />
+        <text x="424" y="82" class="tsd-name">Pagewright</text>
+        <text x="720" y="82" text-anchor="end" class="tsd-quiet">about 55 files</text>
+        <rect x="424" y="100" width="296" height="64" rx="8" class="tsd-box" />
+        <text x="572" y="126" text-anchor="middle" class="tsd-name">core/</text>
+        <text x="572" y="146" text-anchor="middle" class="tsd-quiet">engine, actions, API layer, auth contract</text>
+        <g class="tsd-line">
+          <line x1="494" y1="216" x2="494" y2="164" />
+          <line x1="650" y1="216" x2="650" y2="164" />
+        </g>
+        <text x="572" y="194" text-anchor="middle" class="tsd-quiet">ClientDefinition</text>
+        <rect x="424" y="216" width="140" height="44" rx="8" class="tsd-box" />
+        <rect x="580" y="216" width="140" height="44" rx="8" class="tsd-box tsd-accent" />
+        <text x="494" y="242" text-anchor="middle" class="tsd-text">Toolshop</text>
+        <text x="650" y="242" text-anchor="middle" class="tsd-name">Next app</text>
+        <text x="572" y="298" text-anchor="middle" class="tsd-quiet">One folder per app under clients/, core/ untouched</text>
+      </g>
+    </svg>
+  </div>
+  <figcaption>The original framework compared with Pagewright: what touches what.</figcaption>
+</figure>
+
+<style>
+  .tsd {
+    margin: 2rem 0;
+  }
+  .tsd-scroll {
+    overflow-x: auto;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--surface-lowest);
+  }
+  .tsd-scroll:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
+  }
+  .tsd-svg {
+    display: block;
+    width: 100%;
+    min-width: 640px;
+    height: auto;
+    font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+    font-size: 13px;
+  }
+  .tsd-title {
+    font-size: 15px;
+    font-weight: 600;
+    fill: var(--text);
+  }
+  .tsd-name {
+    font-weight: 600;
+    fill: var(--text);
+  }
+  .tsd-text {
+    fill: var(--text);
+  }
+  .tsd-quiet {
+    font-size: 11.5px;
+    fill: var(--text-muted);
+  }
+  .tsd-box {
+    fill: var(--surface);
+    stroke: var(--border-strong);
+    stroke-width: 1.25;
+  }
+  .tsd-accent {
+    stroke: var(--primary);
+    stroke-width: 2;
+  }
+  .tsd-line line {
+    stroke: var(--border-strong);
+    stroke-width: 1.25;
+  }
+  .tsd-line .tsd-dashed {
+    stroke-dasharray: 3 3;
+  }
+  figcaption {
+    margin-top: 0.5rem;
+    font-size: 0.875rem;
+    color: var(--text-muted);
+  }
+</style>
