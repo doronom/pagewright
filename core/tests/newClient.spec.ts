@@ -15,7 +15,7 @@ test.describe('new-client', () => {
   const dir = path.join(root, 'clients', name);
   test.afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 
-  test('creates a blank client that passes typecheck, lint and its own spec', () => {
+  test('creates a blank client that passes typecheck, lint and its own spec', ({}, testInfo) => {
     run('npx', ['tsx', 'scripts/new-client.ts', name]);
 
     const files = execFileSync('find', ['.', '-type', 'f'], { cwd: dir, encoding: 'utf8' })
@@ -38,7 +38,20 @@ test.describe('new-client', () => {
 
     run('npx', ['tsc', '--noEmit']);
     run('npx', ['eslint', `clients/${name}`]);
-    run('npx', ['playwright', 'test', '--project=api', '--reporter=line'], { CLIENT: name });
+    // The nested run gets an output folder of its own: Playwright empties its output folder when a run starts, and the
+    // shared test-results/ still holds the traces this run's other tests are writing.
+    run(
+      'npx',
+      [
+        'playwright',
+        'test',
+        '--project=api',
+        '--reporter=line',
+        '--workers=1',
+        `--output=${testInfo.outputPath('nested')}`,
+      ],
+      { CLIENT: name },
+    );
   });
 
   test('refuses a name that already exists, and leaves that client alone', () => {
