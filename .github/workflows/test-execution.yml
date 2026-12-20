@@ -24,8 +24,6 @@ on:
         required: false
       APP_PASSWORD:
         required: false
-      RBP_USERNAME:
-        required: false
       RBP_PASSWORD:
         required: false
 
@@ -40,7 +38,9 @@ jobs:
       TEST_ENV: ${{ inputs.env }}
       APP_EMAIL: ${{ secrets.APP_EMAIL }}
       APP_PASSWORD: ${{ secrets.APP_PASSWORD }}
-      RBP_USERNAME: ${{ secrets.RBP_USERNAME }}
+      # Restful Booker Platform's public demo username, a plain value: as a secret it masked every "admin" in the logs.
+      # A called workflow doesn't inherit the caller's env, so it is set here. The password stays a secret.
+      RBP_USERNAME: admin
       RBP_PASSWORD: ${{ secrets.RBP_PASSWORD }}
     steps:
       - uses: actions/checkout@v7

@@ -35,8 +35,8 @@ jobs:
     secrets:
       APP_EMAIL: ${{ secrets.TOOLSHOP_CI_EMAIL }}
       APP_PASSWORD: ${{ secrets.TOOLSHOP_CI_PASSWORD }}
-      # Restful Booker Platform's publicly documented demo admin, for a manual run with client: restful-booker.
-      RBP_USERNAME: ${{ secrets.RBP_USERNAME }}
+      # Restful Booker Platform's demo password, for a manual run with client: restful-booker. The username is a
+      # plain value in test-execution.yml.
       RBP_PASSWORD: ${{ secrets.RBP_PASSWORD }}
 
   restful-booker:
@@ -53,7 +53,6 @@ jobs:
       env: dev
       project: ${{ matrix.project }}
     secrets:
-      RBP_USERNAME: ${{ secrets.RBP_USERNAME }}
       RBP_PASSWORD: ${{ secrets.RBP_PASSWORD }}
 
   packs:
