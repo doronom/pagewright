@@ -47,7 +47,10 @@ export class RestfulBookerApiClient extends BaseApiClient {
     return { status: response.status, token, setCookie };
   }
 
-  /** Logs in and authenticates every later request with the session cookie. Throws if no token came back. */
+  /**
+   * Logs in and authenticates every later request with the session cookie (setAuthToken sends it through the
+   * authHeader in client.ts). Throws if no token came back.
+   */
   async loginAs(username: string, password: string): Promise<string> {
     const { status, token } = await this.login(username, password);
     if (!token) {
@@ -55,18 +58,6 @@ export class RestfulBookerApiClient extends BaseApiClient {
     }
     this.setAuthToken(token);
     return token;
-  }
-
-  /**
-   * The API accepts the session only as a cookie: `Authorization: Bearer` and a `token` header both get 403.
-   * BaseApiClient masks the Cookie header in its request log like any other credential.
-   */
-  override setAuthToken(token: string): void {
-    this.http.defaults.headers.common.Cookie = `token=${token}`;
-  }
-
-  clearAuthToken(): void {
-    delete this.http.defaults.headers.common.Cookie;
   }
 
   /** Invalidates only the given token: other sessions of the same user, the setup project's included, keep working. */

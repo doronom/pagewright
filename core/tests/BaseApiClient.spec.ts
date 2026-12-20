@@ -24,17 +24,26 @@ class CapturingLogger extends Logger {
  */
 class OfflineApiClient extends BaseApiClient {
   calls = 0;
+  /** Headers of the last request that reached the "server". */
+  lastHeaders: Record<string, unknown> = {};
 
-  constructor(logger: Logger, statuses: number[] = [], body: unknown = {}) {
+  constructor(
+    logger: Logger,
+    statuses: number[] = [],
+    body: unknown = {},
+    overrides: Partial<ClientDefinition> = {},
+  ) {
     const client: ClientDefinition = {
       name: 'unit',
       baseUrl: () => 'https://example.test',
       apiBaseUrl: () => 'https://api.example.test',
       pages: {},
+      ...overrides,
     };
     super(client, logger);
     const adapter: AxiosAdapter = async (config) => {
       this.calls++;
+      this.lastHeaders = config.headers.toJSON();
       const status = statuses.shift() ?? 200;
       const response: AxiosResponse = {
         data: status >= 400 ? body : {},
@@ -200,5 +209,36 @@ test.describe('error logging', () => {
       user: { email: 'someone@example.test', password: '****' },
     });
     expectNoPartOf('Pw-In-Response-77!', logger.errorLines[0]);
+  });
+});
+
+test.describe('auth header', () => {
+  test('without authHeader the token is sent as Authorization: Bearer', async () => {
+    const api = new OfflineApiClient(new CapturingLogger());
+    api.setAuthToken('session-token-1234');
+
+    await api.get('/me');
+
+    expect(api.lastHeaders.Authorization).toBe('Bearer session-token-1234');
+    expect(api.lastHeaders.Cookie).toBeUndefined();
+  });
+
+  test("a client's authHeader replaces the Bearer header", async () => {
+    const logger = new CapturingLogger();
+    const api = new OfflineApiClient(
+      logger,
+      [],
+      {},
+      {
+        authHeader: (token) => ({ Cookie: `token=${token}` }),
+      },
+    );
+    api.setAuthToken('session-token-1234');
+
+    await api.get('/me');
+
+    expect(api.lastHeaders.Cookie).toBe('token=session-token-1234');
+    expect(api.lastHeaders.Authorization).toBeUndefined();
+    expect(logger.debugLines[0]).toContain('-H "Cookie: toke****1234"');
   });
 });

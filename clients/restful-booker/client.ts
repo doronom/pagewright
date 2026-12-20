@@ -9,6 +9,8 @@ const client: ClientDefinition = {
   baseUrl: () => 'https://automationintesting.online',
   apiBaseUrl: () => 'https://automationintesting.online/api',
   defaultHeaders: { Accept: 'application/json' },
+  // The API takes the session only as this cookie: `Authorization: Bearer` and a `token` header both get 403.
+  authHeader: (token) => ({ Cookie: `token=${token}` }),
   pages: {
     adminLogin: adminLoginPage,
     adminRooms: adminRoomsPage,

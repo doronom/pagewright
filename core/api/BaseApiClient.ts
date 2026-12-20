@@ -34,6 +34,7 @@ const PASSWORD = /password/i;
 
 export class BaseApiClient {
   protected readonly http: AxiosInstance;
+  private readonly authHeader: (token: string) => Record<string, string>;
 
   constructor(
     client: ClientDefinition,
@@ -42,6 +43,7 @@ export class BaseApiClient {
     if (!client.apiBaseUrl) {
       throw new Error(`Client "${client.name}" does not define apiBaseUrl`);
     }
+    this.authHeader = client.authHeader ?? ((token) => ({ Authorization: `Bearer ${token}` }));
     this.http = axios.create({
       baseURL: client.apiBaseUrl(testEnv),
       timeout: process.env.CI ? 90000 : 30000,
@@ -54,8 +56,9 @@ export class BaseApiClient {
     this.http.interceptors.response.use(undefined, (error: AxiosError) => this.retryRequest(error));
   }
 
+  /** Sends the token on every later request, in the client's authHeader or as `Authorization: Bearer`. */
   setAuthToken(token: string): void {
-    this.http.defaults.headers.common.Authorization = `Bearer ${token}`;
+    Object.assign(this.http.defaults.headers.common, this.authHeader(token));
   }
 
   get<T>(url: string, options: WithStatus): Promise<ApiResponse<T>>;
