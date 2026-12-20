@@ -28,7 +28,7 @@ clients/
     data/factories/        Test data builders (faker)
     tests/                 auth.setup.ts, ui/**/*.spec.ts, api/**/*.spec.ts
 env/.env.example           Template for env/.env.<TEST_ENV>
-scripts/new-client.ts      Scaffolds a new client from clients/toolshop
+scripts/new-client.ts      Scaffolds a blank client under clients/
 ```
 
 ## Quick start
@@ -56,15 +56,20 @@ Note that `test:ui` runs the `ui` project; for Playwright UI mode use `npx playw
 
 ## Adding a new client
 
-1. `npm run new-client shop` copies `clients/toolshop` to `clients/shop`, renames `Toolshop*` identifiers to
-   `Shop*`, and replaces the Toolshop specs with one placeholder spec each for ui and api. It also copies
-   `fixtures.ts` (see below).
-2. In `clients/shop/client.ts`, set `name`, `baseUrl`, `apiBaseUrl` and `defaultHeaders`.
-3. Replace the configs in `clients/shop/pages/` with your application's pages and register them in `pages`.
-4. Implement `clients/shop/auth/ShopAuth.ts`, or delete it and remove `auth` from `client.ts`.
+1. `npm run new-client shop` creates a blank `clients/shop`: `client.ts`, one empty page config, an auth strategy
+   stub, an API client stub, `fixtures.ts` (see below), `tests/auth.setup.ts` and one spec that checks only the
+   client's config. Nothing is copied from another client. As generated it passes typecheck and lint, and
+   `CLIENT=shop npm test` passes: the setup project skips until `auth` is set.
+2. In `clients/shop/client.ts`, set `baseUrl` and `apiBaseUrl`, and `defaultHeaders` or `authHeader` if your API
+   needs them.
+3. Add your application's page configs to `clients/shop/pages/` and register them in `pages`.
+4. Implement `clients/shop/auth/ShopAuth.ts` and set `auth` in `client.ts`, or delete the file if the application
+   has no sign-in.
 5. Add endpoint methods to `clients/shop/api/ShopApiClient.ts`.
-6. Add credentials to `env/.env.<TEST_ENV>` (and to CI secrets).
-7. Write specs in `clients/shop/tests/ui` and `clients/shop/tests/api`, then run `CLIENT=shop npm test`.
+6. Add `SHOP_USERNAME` and `SHOP_PASSWORD` to `env/.env.<TEST_ENV>` (and to CI secrets). The names are per client,
+   so they never clash with another client's in the shared env file.
+7. Replace `tests/api/client.spec.ts` with specs in `clients/shop/tests/ui` and `clients/shop/tests/api`, then run
+   `CLIENT=shop npm test`.
 
 No changes to `core/` are needed.
 
