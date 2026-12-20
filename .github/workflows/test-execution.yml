@@ -24,6 +24,10 @@ on:
         required: false
       APP_PASSWORD:
         required: false
+      RBP_USERNAME:
+        required: false
+      RBP_PASSWORD:
+        required: false
 
 jobs:
   test:
@@ -36,6 +40,8 @@ jobs:
       TEST_ENV: ${{ inputs.env }}
       APP_EMAIL: ${{ secrets.APP_EMAIL }}
       APP_PASSWORD: ${{ secrets.APP_PASSWORD }}
+      RBP_USERNAME: ${{ secrets.RBP_USERNAME }}
+      RBP_PASSWORD: ${{ secrets.RBP_PASSWORD }}
     steps:
       - uses: actions/checkout@v7
 

@@ -35,6 +35,26 @@ jobs:
     secrets:
       APP_EMAIL: ${{ secrets.TOOLSHOP_CI_EMAIL }}
       APP_PASSWORD: ${{ secrets.TOOLSHOP_CI_PASSWORD }}
+      # Restful Booker Platform's publicly documented demo admin, for a manual run with client: restful-booker.
+      RBP_USERNAME: ${{ secrets.RBP_USERNAME }}
+      RBP_PASSWORD: ${{ secrets.RBP_PASSWORD }}
+
+  restful-booker:
+    # The second client on push and pull request. ui depends on the setup project, so it runs the admin sign-in too.
+    # A manual run covers it through the client input of the test job.
+    if: github.event_name != 'workflow_dispatch'
+    strategy:
+      fail-fast: false
+      matrix:
+        project: [api, ui]
+    uses: ./.github/workflows/test-execution.yml
+    with:
+      client: restful-booker
+      env: dev
+      project: ${{ matrix.project }}
+    secrets:
+      RBP_USERNAME: ${{ secrets.RBP_USERNAME }}
+      RBP_PASSWORD: ${{ secrets.RBP_PASSWORD }}
 
   packs:
     # Core action packs tested against real MUI in the browser. They need no network, so push and
