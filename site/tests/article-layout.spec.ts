@@ -89,19 +89,19 @@ test.describe('article components', () => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
     await page.goto(PART_1);
     const repoCode = page.locator('[data-test="repo-code"][data-test-file="core/client/ClientDefinition.ts"]');
-    await expect(repoCode.getByTestId('code-file')).toHaveText('core/client/ClientDefinition.ts:7-17');
+    await expect(repoCode.getByTestId('code-file')).toHaveText('core/client/ClientDefinition.ts:7-23');
     await expect(repoCode.getByTestId('view-in-repo')).toHaveAttribute(
       'href',
-      /\/blob\/main\/core\/client\/ClientDefinition\.ts#L7-L17$/,
+      /\/blob\/main\/core\/client\/ClientDefinition\.ts#L7-L23$/,
     );
     const lines = repoCode.locator('[data-line]');
-    await expect(lines).toHaveCount(11);
+    await expect(lines).toHaveCount(17);
     await expect(lines.first()).toHaveAttribute('data-line', '7');
 
     const expected = fs
       .readFileSync(path.resolve('..', 'core/client/ClientDefinition.ts'), 'utf8')
       .split('\n')
-      .slice(6, 17)
+      .slice(6, 23)
       .join('\n');
     await repoCode.getByTestId('copy-code').click();
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(expected);

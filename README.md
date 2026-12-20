@@ -179,19 +179,28 @@ GET, HEAD, OPTIONS, PUT and DELETE retry on 5xx, `ECONNRESET` and `ECONNABORTED`
 three times. POST and PATCH retry only with `{ retry: true }`: if the server processed the request and the response
 was lost, sending it again would run it twice. Non-2xx responses throw an axios error after a structured error log. Set `LOG_LEVEL=debug` to log every request as a masked curl command.
 
+`setAuthToken(token)` sends the token on every later request as `Authorization: Bearer <token>`. For an API that
+takes it some other way, set `authHeader` in the client definition; `restful-booker` sends it as a cookie:
+
+```ts
+authHeader: (token) => ({ Cookie: `token=${token}` }),
+```
+
 ## Environment variables
 
-| Variable                    | Default    | Purpose                                                     |
-| --------------------------- | ---------- | ----------------------------------------------------------- |
-| `CLIENT`                    | `toolshop` | Folder under `clients/` to run                              |
-| `TEST_ENV`                  | `dev`      | Loads `env/.env.<TEST_ENV>` if present; passed to `baseUrl` |
-| `APP_EMAIL`, `APP_PASSWORD` |            | Credentials used by `auth.setup.ts` and the Toolshop specs  |
-| `LOG_LEVEL`                 | `info`     | winston log level                                           |
-| `ALLURE`                    |            | `true` adds the allure-playwright reporter                  |
-| `CI`                        |            | Enables forbidOnly, 1 retry, longer API timeouts            |
+| Variable                       | Default    | Purpose                                                     |
+| ------------------------------ | ---------- | ----------------------------------------------------------- |
+| `CLIENT`                       | `toolshop` | Folder under `clients/` to run                              |
+| `TEST_ENV`                     | `dev`      | Loads `env/.env.<TEST_ENV>` if present; passed to `baseUrl` |
+| `APP_EMAIL`, `APP_PASSWORD`    |            | Toolshop credentials, for its `auth.setup.ts` and specs     |
+| `RBP_USERNAME`, `RBP_PASSWORD` |            | Restful Booker Platform credentials (`restful-booker`)      |
+| `LOG_LEVEL`                    | `info`     | winston log level                                           |
+| `ALLURE`                       |            | `true` adds the allure-playwright reporter                  |
+| `CI`                           |            | Enables forbidOnly, 1 retry, longer API timeouts            |
 
-Variables already set in the process take precedence over the env file. Env files other than `.env.example` are
-git-ignored.
+Every client reads its own variables (a new client gets `<NAME>_USERNAME` and `<NAME>_PASSWORD`), so clients can
+share one env file without clashing. Variables already set in the process take precedence over the env file. Env
+files other than `.env.example` are git-ignored.
 
 ## CI
 
@@ -200,8 +209,11 @@ git-ignored.
 as artifacts. Node is taken from `.nvmrc`. Secrets are exposed to the tests as env vars; add any your client needs
 to the `secrets` list under `workflow_call` and to the job's `env` block.
 
-On push and pull request, `run-tests.yml` runs only the `api` project; UI tests run locally or through a manual
-dispatch, because the Toolshop demo site's bot protection blocks the UI login on CI runners.
+On push and pull request, `run-tests.yml` runs Toolshop's `api` project only: its UI tests run locally or through
+a manual dispatch, because the Toolshop demo site's bot protection blocks the UI login on CI runners. The
+`restful-booker` job runs that client's `api` and `ui` projects (`ui` signs in through the setup project first).
+Its password is the repository secret `RBP_PASSWORD`; the public demo username is a plain value in
+`test-execution.yml`, because as a secret GitHub would mask every "admin" in the logs.
 
 `.github/workflows/run-tests.yml` calls it on push to `main`, on pull requests, and on manual dispatch (with inputs),
 defaulting to `toolshop` / `dev`. CI logs in to Toolshop as its own user, not the public customer demo account,

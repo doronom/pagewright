@@ -56,7 +56,7 @@ A side effect was that the template came out cleaner than the original. When you
 
 Every decision in the template serves one rule: a new application doesn't touch `core/`. It gets a folder of its own under `clients/`, and everything specific to it lives there:
 
-1. `npm run new-client <name>` creates the folder with a skeleton that passes typecheck.
+1. `npm run new-client <name>` creates a blank folder, with nothing copied from another client, that passes typecheck and lint, and whose test run passes before there is an application to test.
 2. `client.ts` implements `ClientDefinition`: addresses for each environment, the list of pages, the way to sign in, and extra actions if there are any.
 3. Page configurations, an auth strategy, an API client and factories.
 4. `fixtures.ts` extends the core fixtures with the application's typed client, and the tests import from it.

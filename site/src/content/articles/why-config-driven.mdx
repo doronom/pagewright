@@ -88,7 +88,7 @@ The repository is split into two folders with one clear rule: `core/` is a gener
   <CoreClientDiagram />
 </Diagram>
 
-<RepoCode file="core/client/ClientDefinition.ts" lines="7-17" match="export interface ClientDefinition" matchLine="7" />
+<RepoCode file="core/client/ClientDefinition.ts" lines="7-23" match="export interface ClientDefinition" matchLine="7" />
 
 This interface is the engine's list of extension points. Only three fields are required: `name`, `baseUrl` and `pages`. Everything else is optional: without `auth`, the setup project skips the login step and UI tests run without a saved session; without `createApiClient`, the client can't run API tests. URLs are functions of the environment: the core reads `TEST_ENV` (default `dev`) and calls `baseUrl(testEnv)`, so the same client runs against every environment without code changes.
 
@@ -132,7 +132,7 @@ The API example logs in with an email that doesn't exist, not with a wrong passw
 
 ## Adding an application without touching the core
 
-A new application is a new folder under `clients/`, and not a single line in `core/` changes. A small script copies the Toolshop client and renames it:
+A new application is a new folder under `clients/`, and not a single line in `core/` changes. A small script creates a blank client:
 
 ```bash
 npm run new-client my-app
@@ -141,11 +141,11 @@ npm run new-client my-app
 The script (`scripts/new-client.ts`) does four things:
 
 1. Checks that the name is lowercase with dashes and that the folder doesn't exist yet.
-2. Copies `clients/toolshop` and replaces its tests with `test.fixme` placeholders, so the first run doesn't fail on Toolshop's tests.
-3. Replaces `Toolshop` with `MyApp` in file names and contents, and `'toolshop'` with `'my-app'`.
+2. Writes a skeleton and copies nothing from another client: `client.ts` with the required fields, one empty page config, an auth strategy stub, an API client stub, `fixtures.ts`, `auth.setup.ts`, and one spec that checks only the client's own config.
+3. Names the classes after the client (`MyAppAuth`, `MyAppApiClient`) and the credential variables too (`MY_APP_USERNAME`, `MY_APP_PASSWORD`), so they never clash with another client's.
 4. Prints the next steps.
 
-From there, the work stays inside the new folder: update the URLs in `client.ts`, write page configs, implement login and the API client, add credentials to `env/.env.<TEST_ENV>`, and run `CLIENT=my-app npm test`.
+The new folder passes typecheck and lint as generated, and `CLIENT=my-app npm test` passes before there is an application to test: the setup project skips until the auth strategy is wired up. From there, the work stays inside the new folder: update the URLs in `client.ts`, write page configs, implement login and the API client, add credentials to `env/.env.<TEST_ENV>`, and replace the placeholder spec with real ones.
 
 ### The rules that keep the separation honest
 

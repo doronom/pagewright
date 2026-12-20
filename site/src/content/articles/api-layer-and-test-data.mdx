@@ -25,7 +25,7 @@ We'll start with Pagewright's `BaseApiClient`: what it does, what it retries, an
 
 `BaseApiClient` wraps axios, and it's built from the `ClientDefinition`. The base URL for each environment and the fixed headers come from the client, and the core adds what every call needs:
 
-<RepoCode file="core/api/BaseApiClient.ts" lines="45-49" match="timeout: process.env.CI ? 90000 : 30000" matchLine="47" />
+<RepoCode file="core/api/BaseApiClient.ts" lines="47-51" match="timeout: process.env.CI ? 90000 : 30000" matchLine="49" />
 
 Three things happen on every call, without the test asking for them:
 
@@ -43,7 +43,7 @@ The client retries only when the problem may be temporary and sits on the server
 
 And it retries only requests that are safe to repeat. If the server processed a POST and the response was lost on the way back, sending it again would run it twice: a second order, a second item in the cart. So GET, PUT and DELETE are retried automatically, and POST and PATCH only when a test asks for it with `{ retry: true }`, for an endpoint where repeating is known to be harmless. Idempotent doesn't mean the same answer: if the response to a DELETE was lost, the retry may get a 404. The operation doesn't run twice, but the test fails with a misleading cause, so a failure right after a retry is worth reading carefully. While preparing this article I found that the client retried every method, and changed it.
 
-<RepoCode file="core/api/BaseApiClient.ts" lines="116-119" match="const safeToRepeat" matchLine="117" />
+<RepoCode file="core/api/BaseApiClient.ts" lines="119-122" match="const safeToRepeat" matchLine="120" />
 
 Pagewright doesn't retry 4xx responses. Most of them describe a problem with the request or the application's state, not a temporary outage: the same request will get the same answer the third time too, and retrying only delays the failure by 14 seconds. Some APIs answer 429 with a `Retry-After` header for rate limits; a client for such an API would handle that status separately. The lockout from the previous article is a good example: retrying a 423 would only have extended the lock.
 
