@@ -11,9 +11,10 @@ test('production build contains no draft pages', async ({ request }) => {
     'articles/ci-cd-and-observability/',
     'articles/dynamicpage-and-actions/',
     'articles/from-company-framework-to-template/',
+    'articles/second-app-one-change-to-core/',
     'articles/why-config-driven/',
   ]);
-  // Every part of the series is published now, so no article page may carry the Draft badge.
+  // Every part of the series and the standalone article are published now, so no article page may carry the Draft badge.
   for (const route of articleRoutes.filter((r) => r !== 'articles/')) {
     const html = await (await request.get(route)).text();
     expect(html, `${route} shows the Draft badge`).not.toContain('data-test="draft-badge"');
@@ -129,5 +130,34 @@ test('series part 6 is published, in the feed, and follows part 5', async ({ pag
   await expect(page.getByTestId('draft-badge')).toHaveCount(0);
   await expect(page.getByTestId('series-nav-prev')).toHaveAttribute('href', /\/articles\/ci-cd-and-observability\/$/);
   // Part 6 is the last part, so there is no next part.
+  await expect(page.getByTestId('series-nav-next')).toHaveCount(0);
+});
+
+test('the second-client article is published standalone, outside the series', async ({ page, request }) => {
+  const ARTICLE = 'articles/second-app-one-change-to-core/';
+  expect((await request.get(ARTICLE)).status()).toBe(200);
+  expect(sitemapPaths('dist')).toContain(ARTICLE);
+  const rss = await (await request.get('rss.xml')).text();
+  expect(rss).toContain(ARTICLE);
+
+  await page.goto('articles/');
+  const card = page.locator('[data-test="article-card"][data-test-id="second-app-one-change-to-core"]');
+  await expect(card).toHaveCount(1);
+  await expect(card.getByTestId('article-card-link')).toHaveText('A second application, and one change to core');
+  await expect(card.locator('time')).toHaveAttribute('datetime', /^2026-12-21/);
+  await expect(card.getByTestId('draft-badge')).toHaveCount(0);
+
+  await page.goto(ARTICLE);
+  await expect(page.getByTestId('page-title')).toHaveText('A second application, and one change to core');
+  await expect(page.getByTestId('draft-badge')).toHaveCount(0);
+  // Standalone: no series badge or series navigation on the article.
+  await expect(page.getByTestId('series-badge')).toHaveCount(0);
+  await expect(page.getByTestId('series-nav')).toHaveCount(0);
+
+  // The series still has its six parts, none of them this article, and part 6 still ends it.
+  await page.goto('series/config-driven-framework/');
+  await expect(page.getByTestId('series-part-row')).toHaveCount(6);
+  await expect(page.locator(`a[href$="/${ARTICLE}"]`)).toHaveCount(0);
+  await page.goto('articles/from-company-framework-to-template/');
   await expect(page.getByTestId('series-nav-next')).toHaveCount(0);
 });

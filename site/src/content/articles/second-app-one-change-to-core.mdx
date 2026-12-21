@@ -1,0 +1,123 @@
+---
+title: A second application, and one change to core
+description: Part 6 claimed that a new application in Pagewright is a new folder and core/ stays untouched. I added a second, deliberately different application to test it. Here is the diff, and what the template got wrong.
+date: 2026-12-21
+tags: [playwright, architecture, test-automation, typescript]
+featured: false
+draft: false
+---
+
+import ChangeFootprintDiagram from '../../components/ChangeFootprintDiagram.astro';
+
+## A claim that needs proof
+
+In [the last article of the series](../from-company-framework-to-template/) I wrote that a new application in Pagewright is a new folder: it gets a folder of its own under `clients/`, and `core/` doesn't change. Until now that was a claim on paper. The template had one application, and a template with one application doesn't prove it's a template. It only proves it works for that application.
+
+So I added a second application, under one rule: any change to `core/` counts as a failure of the claim, and goes into this article with an explanation of why it was needed.
+
+## Why a different application
+
+A second application that looks like Toolshop proves nothing. If it's also a shop with a token in a header, the template passes the test because the test is easy. So the criteria were:
+
+- **Public, with both a UI and an API**, so every layer of the template gets tested.
+- **A different domain**, so no shop assumption slips through by accident.
+- **A different way of presenting authentication to the API.** That's where a template is most likely to break, because the API layer and the setup were written when there was only one mechanism to look at.
+
+| Application | Domain | What it tests in the template |
+| --- | --- | --- |
+| [Restful Booker Platform](https://automationintesting.online/) | Hotel room bookings | An admin user gets a token, but the API expects it in a cookie rather than an Authorization header. Tests how the API layer sends the token |
+| [Contact List](https://thinking-tester-contact-list.herokuapp.com/) | Contact management | A documented UI and REST API. Too close to Toolshop in shape |
+| [Automation Exercise](https://automationexercise.com/api_list) | Shop | An API that takes form-data, not JSON. But it's another shop, and the UI is full of ads |
+
+The choice: Restful Booker Platform. It's the only one that changes one of the template's contracts, how you sign in, and not just the pages.
+
+Before any code was written, the live site was checked. The public credentials worked on the first try, and the picture was less dramatic than I expected. The authentication model is the same as Toolshop's: you send credentials and get back a token. The difference is how that token is sent with later requests: in a Cookie header instead of an Authorization header. That's still a real test, because the API rejects the Bearer header with a 403, and the template assumed Bearer.
+
+## What was added: 11 files in one folder
+
+The first commit added the application with no change to `core/`. Everything specific to it went into 11 files and 367 lines under `clients/restful-booker/`:
+
+| File | Lines | What it does |
+| --- | --- | --- |
+| `client.ts` | 20 | Addresses, pages and the way to sign in |
+| `pages/` | 34 | The admin login page and the room list |
+| `auth/RestfulBookerAuth.ts` | 27 | Signing in through the form |
+| `api/RestfulBookerApiClient.ts` | 101 | Signing in through the API, rooms and bookings |
+| `data/factories/RoomFactory.ts` | 27 | A valid room with a unique name |
+| `fixtures.ts` | 64 | An API signed in as admin, and rooms that are deleted at the end of the test |
+| `tests/` | 94 | Setup, one UI test and four API tests |
+
+Outside the folder, three files and 30 lines changed: the two workflow files and the example env file. Those couldn't stay inside the folder. Most of the workflow lines are the new application's own CI job, which lives in the shared workflow file. The rest are its secrets: a workflow that's called from another workflow only receives secrets it declares by name, so every application that adds a password also touches the shared file.
+
+In the CI run I measured, the API tests took 3.1 seconds and the UI tests 4.6 seconds. Most of each job's time goes to installing dependencies and the browser. The UI sign-in also worked in CI, behind Cloudflare, on the first try.
+
+## The core diff: zero, then 11 lines
+
+The first commit kept the claim: the application worked without changing `core/`. But it did so by overriding a method that every new client shouldn't have to override.
+
+`BaseApiClient` always sent the token in the same place:
+
+```ts
+setAuthToken(token: string): void {
+  this.http.defaults.headers.common.Authorization = `Bearer ${token}`;
+}
+```
+
+The API rejects the Bearer header with a 403. In the first commit, the new client overrode the method and sent a cookie. That worked, and it's a legitimate extension point. But if every application that doesn't use Bearer has to override a method, Toolshop's assumption didn't go away. It just moved into every new client.
+
+So the second commit is the only change the second application justified in the core: one optional field in `ClientDefinition`, with Bearer as the default:
+
+```ts
+// core/client/ClientDefinition.ts
+authHeader?: (token: string) => Record<string, string>;
+
+// core/api/BaseApiClient.ts
+this.authHeader = client.authHeader ?? ((token) => ({ Authorization: `Bearer ${token}` }));
+
+setAuthToken(token: string): void {
+  Object.assign(this.http.defaults.headers.common, this.authHeader(token));
+}
+```
+
+And the new client adds one line in `client.ts` instead of an override:
+
+```ts
+authHeader: (token) => ({ Cookie: `token=${token}` }),
+```
+
+No file changed in Toolshop, and it gets exactly the same header as before. The secret masking in the log, from [part 4](../api-layer-and-test-data/), already covered the cookie, and a unit test checks both paths.
+
+This is where the changed lines landed, across the commit that added the client and the one that added the hook:
+
+<ChangeFootprintDiagram />
+
+## What the second application revealed about the template
+
+The biggest surprise wasn't in the core, but in the first step. In part 6 I wrote that `npm run new-client` creates the folder with a skeleton that passes typecheck. That was technically true, but misleading. The script copied all of Toolshop and renamed it, and the skeleton passed typecheck only because Toolshop's code did. To get started, ten files had to be deleted: shop pages, user factories, and placeholder tests written for a shop, one of which called `getProducts`.
+
+Ten points of friction came up along the way. Two justified a fix in the template. The other eight were solved without touching `core/`: seven inside the folder, and one in the CI workflow:
+
+| Friction | What was done |
+| --- | --- |
+| `new-client` copies Toolshop | Fixed in the template: a blank skeleton of seven files |
+| The token is always sent as Bearer | Fixed in the template: `authHeader` |
+| The API returns the token only in Set-Cookie, and `BaseApiClient` doesn't return headers | The client reads the cookie itself |
+| A missing resource returns 500, and the retry waits about 14 seconds on it | `expectError`, with the test marked as documenting a known bug in the demo |
+| One env file for every application | Variable names per application |
+| No signed-in API ready in core | A fixture in the client, with its own session |
+| No help cleaning up data in a shared environment | A fixture that deletes at the end of the test, even when it fails |
+| After the demo resets, the same id is reused for a different room | Delete only if the name still matches |
+| Every new secret touches the shared workflow | A CI change, outside core |
+| No way to pass a parameter to a locator in a configuration | `filter({ hasText })` in the test |
+
+Not every point of friction justifies a change to the template. The other eight could be solved outside the template, and that's where they stayed. If a third application needs the same fixture, that will be the time to move it into the template.
+
+The fix to the skeleton came with a test that generates a client, runs typecheck, lint and its tests, and checks that the word toolshop doesn't appear in any file. On its first run it already caught a leftover: a comment in the skeleton that pointed to `clients/toolshop/auth`. Exactly the problem the fix came to solve.
+
+And that test broke something at first, too. It runs the generated client's tests as part of a Playwright test run, so two Playwright processes are involved. The inner process clears its configured output folder when it starts. It deleted `test-results/` while other tests were still writing traces, causing them to fail. The fix: the inner run writes to an output folder of its own.
+
+## The bottom line
+
+The original claim needed one adjustment. The first implementation put a second application in its own folder without touching `core/`, but it exposed an assumption that justified one small change there, and a script that promised more than it did. Both were fixed, and the description in [part 1](../why-config-driven/) and [part 6](../from-company-framework-to-template/) was updated to describe the code as it is now.
+
+A template with one application proves it works for that application. Only a second, deliberately different application shows which decisions really belonged to the template, and which belonged to the first application and just looked like a principle.

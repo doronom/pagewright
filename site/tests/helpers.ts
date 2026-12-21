@@ -57,6 +57,7 @@ export function requiredRoutes(testInfo: TestInfo): string[] {
         'articles/api-layer-and-test-data/',
         'articles/ci-cd-and-observability/',
         'articles/from-company-framework-to-template/',
+        'articles/second-app-one-change-to-core/',
       ]
     : [];
 }
