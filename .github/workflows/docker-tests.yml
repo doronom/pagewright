@@ -43,6 +43,28 @@ jobs:
           cache-from: type=registry,ref=${{ env.IMAGE }}:buildcache
           cache-to: type=registry,ref=${{ env.IMAGE }}:buildcache,mode=max
 
+      # Searches the whole image filesystem for the CI password and prints only "found" or "not found", never the
+      # value. The tar stream is drained after a match so a closed pipe can't be mistaken for "not found".
+      - name: Check the image for the CI password
+        env:
+          REF: ${{ env.IMAGE }}@${{ steps.build.outputs.digest }}
+          NEEDLE: ${{ secrets.TOOLSHOP_CI_PASSWORD }}
+        run: |
+          [ -n "$NEEDLE" ] || { echo "TOOLSHOP_CI_PASSWORD is not set, nothing to check"; exit 1; }
+          docker pull -q "$REF" > /dev/null
+          cid=$(docker create "$REF")
+          set +e
+          docker export "$cid" | { grep -aqF -- "$NEEDLE"; r=$?; cat > /dev/null; exit $r; }
+          status=("${PIPESTATUS[@]}")
+          set -e
+          docker rm "$cid" > /dev/null
+          [ "${status[0]}" -eq 0 ] || { echo "docker export failed"; exit 2; }
+          case "${status[1]}" in
+            0) echo "found"; exit 1 ;;
+            1) echo "not found" ;;
+            *) echo "grep failed"; exit 2 ;;
+          esac
+
   test:
     name: docker / ${{ matrix.client }} / dev / ${{ matrix.project }}
     needs: image
