@@ -209,6 +209,10 @@ files other than `.env.example` are git-ignored.
 as artifacts. Node is taken from `.nvmrc`. Secrets are exposed to the tests as env vars; add any your client needs
 to the `secrets` list under `workflow_call` and to the job's `env` block.
 
+The test workflow runs `npm ci --no-audit --no-fund`, because the audit request slows `npm ci` on CI runners. The
+audit runs in `.github/workflows/npm-audit.yml` instead, every Monday and on manual dispatch: `npm audit
+--audit-level=high` on the lockfile, failing on any high or critical advisory.
+
 On push and pull request, `run-tests.yml` runs Toolshop's `api` project only: its UI tests run locally or through
 a manual dispatch, because the Toolshop demo site's bot protection blocks the UI login on CI runners. The
 `restful-booker` job runs that client's `api` and `ui` projects (`ui` signs in through the setup project first).

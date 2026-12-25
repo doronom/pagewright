@@ -1,0 +1,25 @@
+name: npm Audit
+
+# The test workflow runs npm ci with --no-audit to save time, so the audit runs here instead: weekly and on demand.
+# It reads only package-lock.json (no install) and fails on any high or critical advisory.
+on:
+  schedule:
+    - cron: '0 6 * * 1' # Mondays 06:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+
+      - name: Audit the lockfile
+        run: npm audit --audit-level=high
