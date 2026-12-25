@@ -19,7 +19,7 @@
     "new-client": "tsx scripts/new-client.ts"
   },
   "dependencies": {
-    "@faker-js/faker": "^9.9.0",
+    "@faker-js/faker": "^10.6.0",
     "axios": "^1.20.0",
     "dotenv": "^18.0.6",
     "winston": "^3.19.0"
