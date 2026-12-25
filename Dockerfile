@@ -5,7 +5,7 @@
 
 # Must match @playwright/test in package-lock.json and .nvmrc. The deps build fails if either drifts.
 ARG PLAYWRIGHT_VERSION=1.64.0
-ARG NODE_VERSION=22.5.1
+ARG NODE_VERSION=22.24.0
 
 FROM node:${NODE_VERSION}-bookworm-slim AS node
 
