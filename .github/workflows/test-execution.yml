@@ -50,7 +50,7 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
 
-      - run: npm ci
+      - run: npm ci --no-audit --no-fund
 
       # Toolshop clears its demo data regularly, and the CI user goes with it. The script registers the user if it's
       # missing (201) and does nothing if it exists (409). It never logs in and never prints the password.
