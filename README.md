@@ -248,6 +248,8 @@ in it: `CLIENT=restful-booker npm run docker:test`. Arguments go to Playwright, 
   either, update the matching `ARG` in the `Dockerfile`; the build fails if they differ.
 - `.github/workflows/docker-tests.yml` builds the image, pushes it to GitHub Container Registry, and runs the same
   client and project pairs as `run-tests.yml` inside it.
+- The pushed image is public, like this repository: anyone can pull it. In a private project, check the package's
+  visibility before the first push.
 
 ## Testing conventions
 
