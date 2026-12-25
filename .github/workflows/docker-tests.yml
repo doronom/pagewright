@@ -1,6 +1,7 @@
 name: Docker Tests
 
-# Runs the same client and project pairs as run-tests.yml, inside the image built from the Dockerfile, to compare the two.
+# Runs the same client and project pairs as run-tests.yml inside a dependencies-only image (Node, the browsers and
+# node_modules, no source), to compare the two. The image is rebuilt only when a dependency file changes.
 on:
   push:
     branches: [main, docker-run]
@@ -20,11 +21,14 @@ jobs:
       contents: read
       packages: write
     outputs:
-      digest: ${{ steps.build.outputs.digest }}
+      image: ${{ steps.ref.outputs.image }}
     steps:
       - uses: actions/checkout@v7
 
-      - uses: docker/setup-buildx-action@v4
+      # The tag names exactly what the deps target is built from, so an existing tag means an identical image.
+      - name: Tag by the dependency files
+        id: ref
+        run: echo "image=$IMAGE:deps-${{ hashFiles('package-lock.json', '.nvmrc', 'Dockerfile') }}" >> "$GITHUB_OUTPUT"
 
       - uses: docker/login-action@v4
         with:
@@ -32,13 +36,29 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Look for the image in the registry
+        id: exists
+        env:
+          REF: ${{ steps.ref.outputs.image }}
+        run: |
+          if docker buildx imagetools inspect "$REF" > /dev/null 2>&1; then
+            echo "found=true" >> "$GITHUB_OUTPUT"
+            echo "$REF is already in the registry, skipping the build"
+          else
+            echo "found=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: docker/setup-buildx-action@v4
+        if: steps.exists.outputs.found != 'true'
+
       - name: Build and push
-        id: build
+        if: steps.exists.outputs.found != 'true'
         uses: docker/build-push-action@v7
         with:
           context: .
+          target: deps
           push: true
-          tags: ${{ env.IMAGE }}:${{ github.sha }}
+          tags: ${{ steps.ref.outputs.image }}
           labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
           cache-from: type=registry,ref=${{ env.IMAGE }}:buildcache
           cache-to: type=registry,ref=${{ env.IMAGE }}:buildcache,mode=max
@@ -46,8 +66,9 @@ jobs:
       # Searches the whole image filesystem for the CI password and prints only "found" or "not found", never the
       # value. The tar stream is drained after a match so a closed pipe can't be mistaken for "not found".
       - name: Check the image for the CI password
+        if: steps.exists.outputs.found != 'true'
         env:
-          REF: ${{ env.IMAGE }}@${{ steps.build.outputs.digest }}
+          REF: ${{ steps.ref.outputs.image }}
           NEEDLE: ${{ secrets.TOOLSHOP_CI_PASSWORD }}
         run: |
           [ -n "$NEEDLE" ] || { echo "TOOLSHOP_CI_PASSWORD is not set, nothing to check"; exit 1; }
@@ -71,6 +92,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
+      contents: read
       packages: read
     strategy:
       fail-fast: false
@@ -82,17 +104,12 @@ jobs:
           - { client: restful-booker, project: api }
           - { client: restful-booker, project: ui }
     container:
-      # By digest, so every job runs exactly the image this run built.
-      image: ghcr.io/${{ github.repository }}-tests@${{ needs.image.outputs.digest }}
+      image: ${{ needs.image.outputs.image }}
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
       # https://playwright.dev/docs/docker#recommended-docker-configuration
       options: --init --ipc=host
-    defaults:
-      run:
-        # The code and node_modules are in the image, so there is no checkout and no install.
-        working-directory: /app
     env:
       CI: true
       CLIENT: ${{ matrix.client }}
@@ -103,6 +120,13 @@ jobs:
       RBP_USERNAME: admin
       RBP_PASSWORD: ${{ matrix.client == 'restful-booker' && secrets.RBP_PASSWORD || '' }}
     steps:
+      - uses: actions/checkout@v7
+
+      # A symlink, not NODE_PATH: with it, imports, npx's bin lookup, TypeScript's types and ESLint's plugins all
+      # resolve exactly as after npm ci. NODE_PATH covers only CommonJS require(), so npx and tsc would miss them.
+      - name: Use the image's node_modules
+        run: ln -s /app/node_modules node_modules
+
       - name: Ensure the Toolshop CI user exists
         if: matrix.client == 'toolshop' && matrix.project == 'api'
         run: npx tsx scripts/register-ci-user.ts
@@ -117,12 +141,12 @@ jobs:
         if: always()
         with:
           name: docker-playwright-report-${{ matrix.client }}-dev-${{ matrix.project }}
-          path: /app/playwright-report
+          path: playwright-report
           retention-days: 14
 
       - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: docker-test-results-${{ matrix.client }}-dev-${{ matrix.project }}
-          path: /app/test-results
+          path: test-results
           retention-days: 14
