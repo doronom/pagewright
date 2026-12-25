@@ -16,7 +16,8 @@
     "lint": "eslint .",
     "format": "prettier --write .",
     "typecheck": "tsc --noEmit",
-    "new-client": "tsx scripts/new-client.ts"
+    "new-client": "tsx scripts/new-client.ts",
+    "docker:test": "tsx scripts/docker-test.ts"
   },
   "dependencies": {
     "@faker-js/faker": "^9.9.0",

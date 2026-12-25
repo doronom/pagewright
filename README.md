@@ -50,6 +50,7 @@ npm test
 | `npm run report`             | Open the last HTML report           |
 | `npm run lint` / `typecheck` | ESLint / TypeScript checks          |
 | `npm run new-client <name>`  | Scaffold a new client               |
+| `npm run docker:test`        | Tests in a Docker image (see below) |
 
 Every script respects `CLIENT` and `TEST_ENV`, for example `CLIENT=shop TEST_ENV=staging npm run test:ui`.
 Note that `test:ui` runs the `ui` project; for Playwright UI mode use `npx playwright test --ui`.
@@ -234,6 +235,19 @@ shop:
     env: staging
   secrets: inherit
 ```
+
+## Docker
+
+`npm run docker:test` builds the image from the `Dockerfile` (cached when nothing changed) and runs one client's tests
+in it: `CLIENT=restful-booker npm run docker:test`. Arguments go to Playwright, for example
+`npm run docker:test -- --project=api`. Reports land in `playwright-report` and `test-results`, like a local run.
+
+- Credentials come from the environment or `env/.env.<TEST_ENV>` and are passed at run time. `.dockerignore` keeps
+  env files and saved sessions out of the image.
+- The image uses the Playwright version from `package-lock.json` and the Node version from `.nvmrc`. When you upgrade
+  either, update the matching `ARG` in the `Dockerfile`; the build fails if they differ.
+- `.github/workflows/docker-tests.yml` builds the image, pushes it to GitHub Container Registry, and runs the same
+  client and project pairs as `run-tests.yml` inside it.
 
 ## Testing conventions
 

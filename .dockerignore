@@ -1,0 +1,21 @@
+# Secrets and signed-in sessions
+env/.env.*
+!env/.env.example
+.auth
+
+# Installed or generated
+**/node_modules
+test-results
+playwright-report
+blob-report
+allure-results
+allure-report
+
+# Not needed to run the tests
+site
+.git
+.github
+.claude
+**/.DS_Store
+Dockerfile
+.dockerignore

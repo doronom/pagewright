@@ -1,0 +1,106 @@
+name: Docker Tests
+
+# Runs the same client and project pairs as run-tests.yml, inside the image built from the Dockerfile, to compare the two.
+on:
+  push:
+    branches: [main, docker-run]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  IMAGE: ghcr.io/${{ github.repository }}-tests
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: docker/setup-buildx-action@v4
+
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push
+        id: build
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          push: true
+          tags: ${{ env.IMAGE }}:${{ github.sha }}
+          labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+          cache-from: type=registry,ref=${{ env.IMAGE }}:buildcache
+          cache-to: type=registry,ref=${{ env.IMAGE }}:buildcache,mode=max
+
+  test:
+    name: docker / ${{ matrix.client }} / dev / ${{ matrix.project }}
+    needs: image
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      packages: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { client: toolshop, project: api }
+          - { client: toolshop, project: packs }
+          - { client: toolshop, project: unit }
+          - { client: restful-booker, project: api }
+          - { client: restful-booker, project: ui }
+    container:
+      # By digest, so every job runs exactly the image this run built.
+      image: ghcr.io/${{ github.repository }}-tests@${{ needs.image.outputs.digest }}
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+      # https://playwright.dev/docs/docker#recommended-docker-configuration
+      options: --init --ipc=host
+    defaults:
+      run:
+        # The code and node_modules are in the image, so there is no checkout and no install.
+        working-directory: /app
+    env:
+      CI: true
+      CLIENT: ${{ matrix.client }}
+      TEST_ENV: dev
+      # Each job gets only the credentials its existing counterpart gets. See run-tests.yml for what they are.
+      APP_EMAIL: ${{ matrix.client == 'toolshop' && matrix.project == 'api' && secrets.TOOLSHOP_CI_EMAIL || '' }}
+      APP_PASSWORD: ${{ matrix.client == 'toolshop' && matrix.project == 'api' && secrets.TOOLSHOP_CI_PASSWORD || '' }}
+      RBP_USERNAME: admin
+      RBP_PASSWORD: ${{ matrix.client == 'restful-booker' && secrets.RBP_PASSWORD || '' }}
+    steps:
+      - name: Ensure the Toolshop CI user exists
+        if: matrix.client == 'toolshop' && matrix.project == 'api'
+        run: npx tsx scripts/register-ci-user.ts
+        env:
+          TOOLSHOP_CI_EMAIL: ${{ secrets.TOOLSHOP_CI_EMAIL }}
+          TOOLSHOP_CI_PASSWORD: ${{ secrets.TOOLSHOP_CI_PASSWORD }}
+
+      - name: Run tests
+        run: npx playwright test --project=${{ matrix.project }}
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: docker-playwright-report-${{ matrix.client }}-dev-${{ matrix.project }}
+          path: /app/playwright-report
+          retention-days: 14
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: docker-test-results-${{ matrix.client }}-dev-${{ matrix.project }}
+          path: /app/test-results
+          retention-days: 14
