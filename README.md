@@ -238,16 +238,21 @@ shop:
 
 ## Docker
 
-`npm run docker:test` builds the image from the `Dockerfile` (cached when nothing changed) and runs one client's tests
-in it: `CLIENT=restful-booker npm run docker:test`. Arguments go to Playwright, for example
+`npm run docker:test` builds the `Dockerfile`'s `test` target (cached when nothing changed) and runs one client's
+tests in it: `CLIENT=restful-booker npm run docker:test`. Arguments go to Playwright, for example
 `npm run docker:test -- --project=api`. Reports land in `playwright-report` and `test-results`, like a local run.
 
 - Credentials come from the environment or `env/.env.<TEST_ENV>` and are passed at run time. `.dockerignore` keeps
   env files and saved sessions out of the image.
 - The image uses the Playwright version from `package-lock.json` and the Node version from `.nvmrc`. When you upgrade
   either, update the matching `ARG` in the `Dockerfile`; the build fails if they differ.
-- `.github/workflows/docker-tests.yml` builds the image, pushes it to GitHub Container Registry, and runs the same
-  client and project pairs as `run-tests.yml` inside it.
+- The `Dockerfile` has two targets. `deps` holds Node, the browsers and `node_modules`, without the source. `test`
+  adds the source, for local runs.
+- `.github/workflows/docker-tests.yml` runs the same client and project pairs as `run-tests.yml` in the `deps` image.
+  The image is tagged by a hash of `package-lock.json`, `.nvmrc` and the `Dockerfile`, and built and pushed to GitHub
+  Container Registry only when that tag is missing, so a source change reuses it. Each test job checks the code out
+  inside the container and links `node_modules` to the image's copy.
+- After each build, the image job searches the image for the CI password and prints only "found" or "not found".
 - The pushed image is public, like this repository: anyone can pull it. In a private project, check the package's
   visibility before the first push.
 

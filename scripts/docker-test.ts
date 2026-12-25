@@ -4,9 +4,9 @@
  *   CLIENT=restful-booker npm run docker:test
  *   npm run docker:test -- --project=api
  *
- * Builds the image first; with nothing changed, Docker's layer cache makes that a no-op. Credentials come from the
- * environment or env/.env.<TEST_ENV>, like a local run, and are passed by name only (-e NAME), so their values never
- * show up in the docker command line.
+ * Builds the Dockerfile's test target (dependencies plus the source) first; with nothing changed, Docker's layer
+ * cache makes that a no-op. Credentials come from the environment or env/.env.<TEST_ENV>, like a local run, and are
+ * passed by name only (-e NAME), so their values never show up in the docker command line.
  */
 import { spawnSync } from 'child_process';
 import fs from 'fs';
@@ -38,7 +38,7 @@ const mounts = ['test-results', 'playwright-report'].flatMap((dir) => {
   return ['-v', `${path.join(root, dir)}:/app/${dir}`];
 });
 
-const built = docker(['build', '-t', IMAGE, '.']);
+const built = docker(['build', '--target', 'test', '-t', IMAGE, '.']);
 if (built !== 0) process.exit(built);
 
 // --init and --ipc=host: https://playwright.dev/docs/docker#recommended-docker-configuration
