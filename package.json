@@ -4,7 +4,7 @@
   "private": true,
   "description": "Client-extendable Playwright + TypeScript automation template",
   "engines": {
-    "node": ">=20"
+    "node": ">=22.13.0"
   },
   "scripts": {
     "test": "playwright test",
