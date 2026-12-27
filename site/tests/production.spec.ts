@@ -8,13 +8,14 @@ test('production build contains no draft pages', async ({ request }) => {
     'articles/',
     'articles/api-layer-and-test-data/',
     'articles/authentication-and-fixtures/',
+    'articles/automation-in-shared-environments/',
     'articles/ci-cd-and-observability/',
     'articles/dynamicpage-and-actions/',
     'articles/from-company-framework-to-template/',
     'articles/second-app-one-change-to-core/',
     'articles/why-config-driven/',
   ]);
-  // Every part of the series and the standalone article are published now, so no article page may carry the Draft badge.
+  // Every part of the series and both standalone articles are published now, so no article page may carry the Draft badge.
   for (const route of articleRoutes.filter((r) => r !== 'articles/')) {
     const html = await (await request.get(route)).text();
     expect(html, `${route} shows the Draft badge`).not.toContain('data-test="draft-badge"');
@@ -160,4 +161,30 @@ test('the second-client article is published standalone, outside the series', as
   await expect(page.locator(`a[href$="/${ARTICLE}"]`)).toHaveCount(0);
   await page.goto('articles/from-company-framework-to-template/');
   await expect(page.getByTestId('series-nav-next')).toHaveCount(0);
+});
+
+test('the shared-environments article is published standalone, outside the series', async ({ page, request }) => {
+  const ARTICLE = 'articles/automation-in-shared-environments/';
+  const TITLE = /^Automation in a shared environment, full of other people['’]s data$/;
+  expect((await request.get(ARTICLE)).status()).toBe(200);
+  expect(sitemapPaths('dist')).toContain(ARTICLE);
+  const rss = await (await request.get('rss.xml')).text();
+  expect(rss).toContain(ARTICLE);
+
+  await page.goto('articles/');
+  const card = page.locator('[data-test="article-card"][data-test-id="automation-in-shared-environments"]');
+  await expect(card).toHaveCount(1);
+  await expect(card.getByTestId('article-card-link')).toHaveText(TITLE);
+  await expect(card.locator('time')).toHaveAttribute('datetime', /^2026-12-27/);
+  await expect(card.getByTestId('draft-badge')).toHaveCount(0);
+
+  await page.goto(ARTICLE);
+  await expect(page.getByTestId('page-title')).toHaveText(TITLE);
+  await expect(page.getByTestId('draft-badge')).toHaveCount(0);
+  // Standalone: no series badge or series navigation on the article.
+  await expect(page.getByTestId('series-badge')).toHaveCount(0);
+  await expect(page.getByTestId('series-nav')).toHaveCount(0);
+
+  await page.goto('series/config-driven-framework/');
+  await expect(page.locator(`a[href$="/${ARTICLE}"]`)).toHaveCount(0);
 });

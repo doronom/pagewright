@@ -1,0 +1,248 @@
+---
+/**
+ * SharedEnvironmentDiagram: what a shared dev/staging environment looks like
+ * from the point of view of one test run. Illustrative, not measured: each
+ * tile is a record, its colour is who created it. Static SVG drawn at build
+ * time, no JavaScript.
+ *
+ * Grid letters: A = this run, R = earlier automation runs, D = developers,
+ * P = product, B = business and customer-facing teams, x = deleted by the
+ * cleanup job.
+ */
+const grid = [
+  'DRPDBRDxPDRBDP',
+  'RDBPDRARDPBDRD',
+  'PDRDxBDPRDBRPD',
+  'BRADPDRBDxRDPB',
+  'DPRBDRDPBRDAxR',
+  'RDBPRDBDRPDBRD',
+  'DARBPDRBDRDPBR',
+];
+
+const BY_ID = { row: 6, col: 1 };
+const LATEST = { row: 6, col: 11 };
+
+const TILE = 24;
+const GAP = 8;
+const STEP = TILE + GAP;
+const BOX_X = 24;
+const BOX_Y = 76;
+const GRID_X = BOX_X + 15;
+const GRID_Y = BOX_Y + 44;
+const BOX_W = 14 * STEP - GAP + 30;
+const BOX_H = 44 + grid.length * STEP - GAP + 18;
+const BOX_BOTTOM = BOX_Y + BOX_H;
+
+const cls: Record<string, string> = {
+  A: 'sed-tile sed-run',
+  R: 'sed-tile sed-earlier',
+  D: 'sed-tile sed-dev',
+  P: 'sed-tile sed-product',
+  B: 'sed-tile sed-business',
+  x: 'sed-tile sed-deleted',
+};
+
+const tiles = grid.flatMap((line, row) =>
+  [...line].map((kind, col) => ({ kind, row, col, x: GRID_X + col * STEP, y: GRID_Y + row * STEP })),
+);
+
+const center = (p: { row: number; col: number }) => ({
+  x: GRID_X + p.col * STEP + TILE / 2,
+  y: GRID_Y + p.row * STEP + TILE / 2,
+});
+const byId = center(BY_ID);
+const latest = center(LATEST);
+
+const EVENT_X = 528;
+const EVENT_W = 208;
+const events = [
+  { y: BOX_Y + 6, title: 'A deploy lands mid-run', detail: 'forms, tables and flows change' },
+  { y: BOX_Y + 96, title: 'Cleanup job, every 3 days', detail: 'deletes businesses, once ours too' },
+  { y: BOX_Y + 186, title: 'A silent API change', detail: 'PUT became PATCH' },
+];
+
+const legend = [
+  { c: 'sed-run', label: 'This run' },
+  { c: 'sed-earlier', label: 'Earlier runs' },
+  { c: 'sed-dev', label: 'Developers' },
+  { c: 'sed-product', label: 'Product' },
+  { c: 'sed-business', label: 'Business, customer-facing' },
+  { c: 'sed-deleted', label: 'Deleted by cleanup' },
+];
+const LEGEND_Y = BOX_BOTTOM + 86;
+const legendX = [24, 124, 236, 346, 436, 620];
+const HEIGHT = LEGEND_Y + 26;
+---
+
+<figure class="sed" data-test="shared-environment-diagram">
+  <div class="sed-scroll" tabindex="0" role="region" aria-label="Diagram: one test run's records inside a shared environment full of other people's data">
+    <svg viewBox={`0 0 760 ${HEIGHT}`} role="img" aria-labelledby="sed-title sed-desc" class="sed-svg">
+      <title id="sed-title">One environment, many writers</title>
+      <desc id="sed-desc">A grid of records in a shared dev and staging environment. A few belong to the current test run; the rest were created by earlier runs, developers, product and business teams, and some slots were emptied by a cleanup job. A lookup by ID finds the run's own record; a lookup for the latest record of the business finds someone else's. Deploys, the cleanup job and API changes act on the environment from outside.</desc>
+
+      <text x="24" y="34" class="sed-title">One environment, many writers</text>
+      <text x="24" y="56" class="sed-quiet">Illustrative. Each tile is a record; its colour is who created it.</text>
+
+      <rect x={BOX_X} y={BOX_Y} width={BOX_W} height={BOX_H} rx="10" class="sed-box" />
+      <text x={BOX_X + 15} y={BOX_Y + 28} class="sed-name">dev / staging</text>
+      <text x={BOX_X + BOX_W - 15} y={BOX_Y + 28} class="sed-quiet" text-anchor="end">shared by everyone, all day and all night</text>
+
+      {
+        tiles.map((t) => (
+          <rect x={t.x} y={t.y} width={TILE} height={TILE} rx="4" class={cls[t.kind]} />
+        ))
+      }
+
+      <rect x={byId.x - TILE / 2 - 4} y={byId.y - TILE / 2 - 4} width={TILE + 8} height={TILE + 8} rx="6" class="sed-ring-ok" />
+      <rect x={latest.x - TILE / 2 - 4} y={latest.y - TILE / 2 - 4} width={TILE + 8} height={TILE + 8} rx="6" class="sed-ring-bad" />
+
+      <line x1={byId.x} y1={byId.y + TILE / 2 + 4} x2={byId.x} y2={BOX_BOTTOM + 22} class="sed-lead-ok" />
+      <text x={byId.x - 10} y={BOX_BOTTOM + 40} class="sed-ok">find by transactionId</text>
+      <text x={byId.x - 10} y={BOX_BOTTOM + 58} class="sed-quiet">gets this run's record</text>
+
+      <line x1={latest.x} y1={latest.y + TILE / 2 + 4} x2={latest.x} y2={BOX_BOTTOM + 22} class="sed-lead-bad" />
+      <text x={latest.x + 10} y={BOX_BOTTOM + 40} class="sed-bad" text-anchor="end">"latest for this business"</text>
+      <text x={latest.x + 10} y={BOX_BOTTOM + 58} class="sed-quiet" text-anchor="end">gets someone else's</text>
+
+      {
+        events.map((e) => (
+          <g>
+            <rect x={EVENT_X} y={e.y} width={EVENT_W} height="62" rx="8" class="sed-event" />
+            <text x={EVENT_X + 14} y={e.y + 26} class="sed-name">{e.title}</text>
+            <text x={EVENT_X + 14} y={e.y + 46} class="sed-quiet">{e.detail}</text>
+            <line x1={EVENT_X} y1={e.y + 31} x2={BOX_X + BOX_W + 4} y2={e.y + 31} class="sed-arrow" marker-end="url(#sed-head)" />
+          </g>
+        ))
+      }
+
+      <defs>
+        <marker id="sed-head" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M0 0 L10 5 L0 10 z" class="sed-head" />
+        </marker>
+      </defs>
+
+      {
+        legend.map((l, i) => (
+          <g>
+            <rect x={legendX[i]} y={LEGEND_Y - 11} width="14" height="14" rx="3" class={`sed-tile ${l.c}`} />
+            <text x={legendX[i] + 20} y={LEGEND_Y} class="sed-legend">{l.label}</text>
+          </g>
+        ))
+      }
+    </svg>
+  </div>
+  <figcaption>The leftovers of earlier runs look just like this run's data, which is why "latest" can't be trusted and the ID can.</figcaption>
+</figure>
+
+<style>
+  .sed {
+    margin: 2rem 0;
+  }
+  .sed-scroll {
+    overflow-x: auto;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--surface-lowest);
+  }
+  .sed-scroll:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
+  }
+  .sed-svg {
+    display: block;
+    width: 100%;
+    min-width: 640px;
+    height: auto;
+    font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+    font-size: 13px;
+  }
+  .sed-title {
+    font-size: 15px;
+    font-weight: 600;
+    fill: var(--text);
+  }
+  .sed-name {
+    font-weight: 600;
+    fill: var(--text);
+  }
+  .sed-quiet {
+    font-size: 11.5px;
+    fill: var(--text-muted);
+  }
+  .sed-legend {
+    font-size: 11.5px;
+    fill: var(--text);
+  }
+  .sed-box {
+    fill: var(--surface);
+    stroke: var(--border-strong);
+  }
+  .sed-event {
+    fill: var(--surface);
+    stroke: var(--tertiary);
+    stroke-width: 1.25px;
+  }
+  .sed-arrow {
+    stroke: var(--tertiary);
+    stroke-width: 1.5px;
+    stroke-dasharray: 5 4;
+  }
+  .sed-head {
+    fill: var(--tertiary);
+  }
+  .sed-run {
+    fill: var(--primary);
+  }
+  .sed-earlier {
+    fill: color-mix(in srgb, var(--primary) 45%, var(--surface));
+    stroke: var(--primary);
+  }
+  .sed-dev {
+    fill: var(--secondary);
+  }
+  .sed-product {
+    fill: var(--tertiary);
+  }
+  .sed-business {
+    fill: #be185d;
+  }
+  :global(:root[data-theme='dark']) .sed-business {
+    fill: #f9a8d4;
+  }
+  .sed-deleted {
+    fill: none;
+    stroke: var(--text-faint);
+    stroke-dasharray: 3 3;
+  }
+  .sed-ring-ok {
+    fill: none;
+    stroke: var(--primary);
+    stroke-width: 2.5px;
+  }
+  .sed-ring-bad {
+    fill: none;
+    stroke: var(--error);
+    stroke-width: 2.5px;
+  }
+  .sed-lead-ok {
+    stroke: var(--primary);
+    stroke-width: 1.5px;
+  }
+  .sed-lead-bad {
+    stroke: var(--error);
+    stroke-width: 1.5px;
+  }
+  .sed-ok {
+    font-weight: 600;
+    fill: var(--primary);
+  }
+  .sed-bad {
+    font-weight: 600;
+    fill: var(--error);
+  }
+  figcaption {
+    margin-top: 0.5rem;
+    font-size: 0.875rem;
+    color: var(--text-muted);
+  }
+</style>

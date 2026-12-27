@@ -58,6 +58,7 @@ export function requiredRoutes(testInfo: TestInfo): string[] {
         'articles/ci-cd-and-observability/',
         'articles/from-company-framework-to-template/',
         'articles/second-app-one-change-to-core/',
+        'articles/automation-in-shared-environments/',
       ]
     : [];
 }

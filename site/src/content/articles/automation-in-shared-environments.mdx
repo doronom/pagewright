@@ -1,0 +1,225 @@
+---
+title: Automation in a shared environment, full of other people's data
+description: No containers and no clean environments. The suite ran on the same dev and staging environments that developers, product and business teams worked in. Here are the collisions that caused, grouped by what the test collided with, and the rules that came out of them.
+date: 2026-12-27
+tags: [playwright, test-automation, ci-cd, test-data]
+featured: false
+draft: false
+---
+
+import SharedEnvironmentDiagram from '../../components/SharedEnvironmentDiagram.astro';
+
+## No clean environment
+
+Most guides to test automation assume a clean environment: start the application in a container, seed the data, run the tests and throw it all away. None of that was possible for us. The platform didn't run in containers, and there was no way to start an environment of our own.
+
+The automation ran on the same environments the developers worked in, dev and staging, full of data that had piled up there over months. Developers weren't the only ones using them. Product people and the customer-facing business teams used them too, and all of them created and changed records while the tests were running. Every night the automation ran against dev, staging and production. This article is about the collisions that caused, and what we did so the automation could run anyway.
+
+<SharedEnvironmentDiagram />
+
+## What the tests collide with
+
+After two and a half years, every failure that came from the shared environment fell into one of three groups, by what the test collided with:
+
+1. **Other tests of mine.** When the suite ran in parallel, jobs touched the same data.
+2. **Data that was already there.** The test found something in the environment that it didn't create, and took it for its own.
+3. **The environment itself.** A service that crashed under load, responses that arrived slowly, and settings that changed without my knowing.
+
+Each group needed a different fix. That's how I've organized the rest of the article.
+
+The code below is trimmed from the company framework: logging and error handling are cut, and names that pointed to the company are made generic. The logic is as it ran.
+
+## My tests against my tests
+
+As long as the suite ran in one job, the tests ran one after another and none of them got in another's way. When I split it into parallel jobs, dependencies I didn't know about came out.
+
+**A file everyone wrote to.** Every test that created a transaction saved its details to a file, so the next step could find it. The file name was built only from the transaction type, so all the send scenarios wrote to the same file, ending in `SEND`. In one job that didn't matter. In parallel jobs, one scenario's data overwrote another's, and tests failed on a transaction that wasn't theirs. The fix: the file name includes the context of the test that created it.
+
+```ts
+async saveTransactionData(type: TransactionType, requestId: string, transactionId: string, amount: number, testContext: 'ui' | 'api' = 'ui') {
+  const envContext = process.env.TEST_CONTEXT || 'default';
+  const file = path.join(this.BACKUP_DIR, `transaction-data-${type}-${testContext}-${envContext}.json`);
+  await fs.writeFile(file, JSON.stringify({ type, requestId, transactionId, amount, timestamp: Date.now() }, null, 2));
+}
+```
+
+The workflow gives each parallel send job its own `TEST_CONTEXT`, such as `fiat` or `crypto`, so two jobs that run the same transaction type write to two different files.
+
+**A user created in the middle of the run.** Some tests used a user with special permissions that another test created during the run, and its session was saved to a file. In one job the file was always there. On separate machines, it simply wasn't. The fix wasn't to pass the file between jobs, but to give the same permissions to a user created in setup, before any job starts.
+
+**Two tests, one business.** One test created a transaction through the router, and another test, running in parallel, was supposed to confirm a transaction created by the test before it. Both worked against the same business. In the CI logs I could see that nine seconds after the router test created its transaction, the confirmation test didn't find its saved data, fell back to "get the latest transaction for this business", and got the router test's transaction. Two tests tried to move the same transaction forward, and both failed.
+
+The first idea was to filter by creation time. That didn't help: the time filter worked at a resolution of minutes, and two transactions created in the same minute look the same. Beyond that, the suite was going to grow and run more and more tests in parallel, so any fix that depended on timing would break again. What worked was the principle in the next section: the test that creates the transaction saves its ID, and the test that continues it looks it up by that ID, not by "latest".
+
+These three problems came from different directions, but from the same source: a test that relies on something another test creates or writes during the run, with no unambiguous way to tell what belongs to whom. (I covered the file and the user in more detail in [part 5 of the series](../ci-cd-and-observability/).)
+
+## My tests against data that already exists
+
+In a clean environment, "the latest transaction" is always the one the test created. In a shared environment that's a dangerous assumption: the same customer has dozens of old transactions, some from earlier runs and some from developers, product people or business people who tried or demonstrated something by hand.
+
+**A "latest" that wasn't mine.** A receive-payment test was split into two files: the first creates a request and confirms an invoice, and the second continues the flow. To find the request, the second file fetched the customer's latest request from the API, filtered on status `NEW`. But after the invoice was confirmed, the status had already moved to `IN_PROGRESS`, so the new request didn't come back in the results at all. What came back was an old `NEW` request left over from an earlier run, and the test carried on working on it. In a clean environment the test would have failed straight away, because nothing would have come back. Here it found something, and failed several steps later, in a place that explained nothing.
+
+At first I fixed the filter and added `IN_PROGRESS`. I quickly understood that wasn't enough: in an environment where developers and other runs also create records for the same customer, "latest" is never a guarantee. The real fix was to stop relying on "latest". Every test saves the ID the server assigned to the entity it created, `transactionId`, `businessId` and so on, and every later step looks it up by that ID. "Latest" survived only as a fallback, for when the saved data is missing, and even then it's narrowed down: only requests from this business that are still waiting for the customer's approval, newest first.
+
+The difference is easy to see in the search filters. "Latest" asks the environment for the newest match and trusts the answer:
+
+```ts
+// "latest": whatever matches last, whoever created it
+filterFields: [
+  { fieldName: 'request.status', operation: 'Equal', values: ['NEW'] },
+  { fieldName: 'business.id', operation: 'Equal', values: [businessId] },
+],
+orders: [{ by: 'id', descending: true }],
+```
+
+A lookup by ID asks for exactly one record, the one the test created:
+
+```ts
+// by ID: the request this test created, and nothing else
+filterFields: [
+  { fieldName: 'request.id', operation: 'Equal', values: [requestId] },
+],
+```
+
+The same rule applies in the UI. After filtering the transactions table by the request ID, the test checks that the first row really shows that ID before it clicks it:
+
+```ts
+await this.retryHelper.retry(
+  async () => {
+    const colIndex = await this.getRequestIdColumnIndex();
+    const firstRowId = await this.dynamicPage.page
+      .locator(`tbody tr:first-child td:nth-child(${colIndex})`)
+      .textContent();
+    if (!firstRowId || firstRowId.trim() !== requestId) {
+      throw new Error(`Request ID mismatch. Expected: ${requestId}, Found: ${firstRowId}`);
+    }
+  },
+  'First row does not show the expected request ID',
+  5,
+  2000,
+);
+```
+
+**A retry that created a duplicate.** The API client retried requests that failed on a timeout. In CI, a POST that creates a partner account took too long, but succeeded on the server. The retry got an error saying the account already existed, and the test failed on something that had actually worked. The fix: catch that duplicate error, and look the existing account up in the list instead of failing.
+
+```ts
+try {
+  return await this.apiHelper.post('/accounts', accountData);
+} catch (error: any) {
+  if (error?.response?.data?.exception?.name === 'AccountAlreadyExistsException') {
+    const existingAccounts = await this.listAccounts(accountData.businessId);
+    const existing = existingAccounts.find((account) =>
+      account.currency?.id === accountData.currencyId &&
+      account.partner?.id === accountData.partnerId &&
+      account.accountNumber === accountData.accountNumber,
+    );
+    if (existing) return existing;
+  }
+  throw new Error(`Failed to create account: ${error}`);
+}
+```
+
+The lookup matches the business, the currency, the partner and the account number the test sent. The duplicate error itself says the server allows only one account with that combination, so the lookup finds the one record it can point to, instead of the test failing on the duplicate response. Whether the retried request created it or an earlier one did, it's the account the test needs. In a shared environment, "already exists" is a normal state, and the test has to know how to deal with it.
+
+**Every test flow starts with its own data.** Above those two cases sat a more basic rule: a test flow starts with data it created itself, or with data passed to it explicitly by the test that created it. It doesn't rely on a customer, contact or account that someone left in the environment. It creates them at the start of the run, through factories that generate random, valid data, and saves the IDs it got back. That way it knows exactly what's its own.
+
+That has a price too. Random data can collide even inside a single test. An API test for business onboarding picked two random country codes for a list of recipients, and every so often the random pick returned the same code twice. The server rejected the request, and the test failed without anything in the product having changed. The fix was to draw a list that is guaranteed to have no duplicates.
+
+In the onboarding factory that is one line:
+
+```ts
+expectedRecipients: faker.helpers.uniqueArray(() => faker.location.countryCode(), 2),
+```
+
+When every test generates its own data, the randomness has to respect the same constraints the server does.
+
+**And the other way round: my data affects other people.** Most of the data a test creates gets in nobody's way: a new business with a random name just stays there. But some features let the data itself change how the environment behaves. When I tested blacklist rules, the test added a match field to a rule, such as a business name. An active rule applies to every business in the environment that matches its fields (except test businesses), so a field left behind after the run changes what the rule catches for everyone working in the environment. Here cleanup was part of the test: first through the UI, and if that failed, through the API, which finds the field IDs and deletes them.
+
+```ts
+async cleanupRuleField(ruleId?: string): Promise<void> {
+  try {
+    if (await this.deleteRuleFieldByRow(0) && await this.isRuleFieldsTableEmpty()) return;
+  } catch (error) {
+    this.logger.warn(`UI cleanup failed: ${error}`);
+  }
+  if (!ruleId) return;
+  const fieldIds = await this.getRuleFieldIds(ruleId);
+  if (fieldIds.length > 0) await this.deleteRuleFieldViaAPI(fieldIds);
+}
+```
+
+Here too a fixed ID in the configuration wasn't reliable, and the IDs are looked up at run time.
+
+## My tests against the environment itself
+
+A development environment is built for developers who work one after another, not for dozens of tests running at once. Some failures didn't come from data at all, but from the environment itself.
+
+**A service that crashed under load.** When the API tests and the E2E tests ran in parallel and sent transactions at the same time, a service in the environment crashed. That was a real bug in the server, not in the automation, but until it was fixed the suite was red on every run. The temporary fix was a dependency between jobs in the workflow: the E2E jobs waited for the API jobs to finish. That made the run longer, but stopped the crashes. Once the bug was fixed, the dependency was removed and all the jobs went back to running in parallel. What matters here is that the workaround stayed a declared workaround, with a clear reason, and didn't become a permanent part of the structure.
+
+**Responses that arrive slowly.** Locally the tests passed. In CI, against a busy environment, some of them failed with no clear reason. In the screenshots from the failures I saw the same picture again and again: a spinner, still spinning. The fix went through several stages: from fixed waits, to waiting for elements, to waiting for the matching response from the server before checking the UI, with an explicit timeout that suits the environment. The test no longer asks "is the element there?" but "has the server finished, and what did it return?"
+
+```ts
+const responsePromise = this.page.waitForResponse(
+  (response) =>
+    response.url().includes('/requests') &&
+    response.request().method() === 'POST' &&
+    response.status() === 201,
+  { timeout: process.env.CI ? 90000 : 30000 },
+);
+await this.dynamicPage.executeSection('newRequestForm', { submit: true });
+const created = await (await responsePromise).json();
+```
+
+The wait is registered before the click, so a fast response can't slip past it, and the test reads the created record's ID straight from the response. One weakness in this version: the status check sits inside the filter, so a 400 or 500 doesn't match it, and the failure shows up as a timeout instead of an error status. Matching on the URL and method only, then asserting the status on the response, keeps the two failures apart.
+
+**The server is done, the screen isn't.** Moving to the server's truth solved a lot, but not everything. In multi-step flows, the framework waits for each step's response before it moves on. When the response was missed, there was a fallback: ask the server what state the flow was in. In CI it turned out that the fallback declared success from the server alone, while the screen was still showing a spinner, and the next step failed on a screen that hadn't updated. The fix: once the server confirms, also wait for the spinner to disappear. And what the next case taught me: on the last step of the flow the spinner stays on purpose, so there that wait is skipped. There's no single rule for every screen; you have to know what each screen does.
+
+```ts
+if (!response) {
+  const state = await this.readState(apiHelper, requestId, logger);
+  if (state && (state.status === 'COMPLETED' || this.hasAdvanced(beforeStep, state.currentStep, order))) {
+    if (onMissedResponse && state.status !== 'COMPLETED') {
+      await onMissedResponse(); // e.g. wait for the button's loading indicator to go away
+    }
+    return state;
+  }
+  continue; // the click was probably missed: try again
+}
+```
+
+**A "network idle" that never came.** After updating the restrictions, the blacklist rules test waited for the network to go quiet (`networkidle`). Until a certain day that worked, and from that day it hung there until it ran out of time, locally too. The test's code hadn't changed. The application had: something in it started generating constant background traffic, and the network simply never went quiet any more. The test jumped straight to cleanup, and failed there because it couldn't find the field it was supposed to have created. The error looked like a problem with deleting, and the real cause only showed up when comparing times in the log: the step took exactly the length of the timeout every time. In an environment that changes under your feet, waiting for something as general as a quiet network is an assumption nobody promised us. Wait for a specific signal: a particular response, a success message, a button that changes state.
+
+**Settings that change under your feet.** The token lifetime was cut from an hour to 30 minutes. Sessions are created once in setup, and the run itself took more than half an hour, so tests at the end of the run started getting authorization errors. Nobody changed a test; the environment just changed. The fix was to add token refresh, so the framework doesn't depend on an assumption about how long a token lives.
+
+**A new version in the middle of the run.** The environments were shared with deployments too. There were times when development pushed a new version while the suite was running, and the version changed some of the forms, tables or flows. Tests that started against the old version failed against the new one. Those failures didn't point to a bug in the test, or necessarily to a bug in the product, but to timing. Everyone knew when the nightly run started, but development also worked during the night hours when the automation ran, so these collisions couldn't be avoided. What could be done was to recognize them quickly: when a run failed, one of the first questions was whether a version had been deployed in the middle.
+
+**The API contract changed quietly.** One change of this kind was especially subtle. Several tests started failing in CI on a timeout, while the screenshot showed the action had succeeded. The tests were waiting for the response to a `PUT` request, and the server was in fact receiving `PATCH`: several single-record update endpoints had switched from one method to the other, without the automation knowing. I didn't guess: every case was confirmed from the network list in the Playwright trace. And instead of finding the rest of the cases one failure at a time, I asked the server side for a full list of changes of that kind, so all of them could be fixed in one go.
+
+**Someone else cleans up.** Apart from cases like the blacklist rules, the tests don't delete what they create. In the development environment a job ran that deleted businesses every three days, and it kept the environment from swelling. What that means for the tests: never rely on an entity created a few days ago, because it may no longer exist.
+
+And once, that job hit something that was supposed to stay. The automation worked against a fixed account of its own, with a `businessId` the whole suite relied on. The job that development ran on the database deleted it too, by mistake. It's an edge case, but it shows that in a shared environment even the automation's own infrastructure is data like any other, and someone else can delete it. The fix came from development: they added an exception for the automation's account to the cleanup job, so it wouldn't be deleted again. My lesson: whatever the automation needs to stay fixed has to be known to whoever runs the environment, not just to me.
+
+## And production
+
+The nightly run also ran against production, but there the rule is simple: the automation doesn't put in any data. The tests there only check that pages and tables work, load and show what they're supposed to show. No creating, no updating and no deleting.
+
+That's the clearest line in the whole story. In the development environments a test is allowed to create data, as long as it creates its own and identifies it exactly. In production a test only reads.
+
+## The rules that came out of it
+
+None of these rules was written in advance. Each one was born from a real failure in a run.
+
+1. **A test flow starts with its own data.** Data it created, or data passed to it explicitly by the test that created it, never whatever is already in the environment. And data that changes behaviour for others is deleted at the end of the test.
+2. **Find a record by its ID, not by "latest".** In a full environment, a query that returns something is more dangerous than a query that fails.
+3. **Anything written to disk gets a name that includes the test's context.** So two jobs can't overwrite each other.
+4. **What several jobs need is created in setup, before they start.** Not in the middle of the run.
+5. **An action that can't safely be repeated gets recovery, not a blind retry.** If the server says the record already exists, look it up.
+6. **Wait for the server's response, then check the UI.** Response times differ from environment to environment, and the timeout is set to match.
+7. **Parallelism is sized to what the environment can take.** And every temporary limit gets a clear reason, so it can be removed.
+8. **Don't assume the environment's settings are fixed.** Tokens get refreshed, old entities can disappear, and the API contract can change too. When something breaks, confirm what changed from the trace; don't guess.
+
+## What I'd ask for if I could
+
+All the rules above are ways to live with the constraint. They don't remove it. The real fix is platform work: an isolated environment for every run, with data seeded at the start and deleted at the end. That isn't a decision an automation engineer makes alone, and in a company that doesn't run its system in containers it isn't a small change.
+
+Until that happens, the shared environment has one advantage too. The tests run against a system with real data, real users and real load, and some of the failures I described here, like the service that crashed under parallel sends, were real bugs a clean environment might not have exposed. That doesn't make it the better place to run every test, but it covers conditions an isolated environment can miss.

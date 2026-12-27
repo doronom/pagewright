@@ -4,7 +4,7 @@ import { contrastRatio, distDir } from './helpers';
 // WCAG AA for normal text is 4.5:1. Checks the token values the built CSS actually ships, then the
 // rendered text of every flow walkthrough on the page. Runs in both projects: the production build
 // checks the home page, the drafts build checks series parts 1 to 6, which have the walkthroughs, the workflow graphs and the part 6 diagram,
-// and the second-client article with its change footprint diagram.
+// the second-client article with its change footprint diagram, and the shared-environments article with its grid diagram.
 const AA = 4.5;
 const FOREGROUNDS = ['--text', '--text-muted', '--text-faint', '--primary'];
 const BACKGROUNDS = ['--bg', '--surface-lowest', '--surface-low', '--surface'];
@@ -20,6 +20,7 @@ function routes(testInfo: TestInfo): string[] {
         'articles/ci-cd-and-observability/',
         'articles/from-company-framework-to-template/',
         'articles/second-app-one-change-to-core/',
+        'articles/automation-in-shared-environments/',
       ]
     : [''];
 }
@@ -261,6 +262,36 @@ test('change footprint diagram text meets WCAG AA in both themes', async ({ page
     }
   }
   await test.info().attach('change-footprint-diagram-contrast.txt', {
+    body: rows.join('\n') || 'no diagram',
+    contentType: 'text/plain',
+  });
+  if (distDir(testInfo) === 'dist-drafts') expect(diagrams).toBe(1);
+  if (diagrams) expect(rows.length).toBeGreaterThan(0);
+  expect(failures, failures.join('\n')).toEqual([]);
+});
+
+// The shared-environments article has a static grid diagram. Its labels sit on the environment box, on the event
+// cards or straight on the scroll container.
+test('shared environment diagram text meets WCAG AA in both themes', async ({ page }, testInfo) => {
+  const rows: string[] = [];
+  const failures: string[] = [];
+  let diagrams = 0;
+  for (const path of routes(testInfo)) {
+    await page.goto(path);
+    const count = await page.getByTestId('shared-environment-diagram').count();
+    diagrams += count;
+    if (!count) continue;
+    for (const theme of THEMES) {
+      await page.evaluate((t) => document.documentElement.setAttribute('data-theme', t), theme);
+      for (const s of await walkthroughText(page, '[data-test="shared-environment-diagram"]', 'covering-rect')) {
+        const ratio = contrastRatio(s.fg, s.bg);
+        const line = `${theme.padEnd(5)} ${s.fg} on ${s.bg} ${ratio.toFixed(2)}:1  ${s.label}`;
+        rows.push(line);
+        if (ratio < AA) failures.push(line);
+      }
+    }
+  }
+  await test.info().attach('shared-environment-diagram-contrast.txt', {
     body: rows.join('\n') || 'no diagram',
     contentType: 'text/plain',
   });
